@@ -15,7 +15,7 @@ from garminconnect import (
     GarminConnectTooManyRequestsError,
 )
 
-from workouts import schedule, upload, verify_schedule
+from workouts import schedule, unschedule, upload, verify_schedule
 
 os.environ.pop("GARMINTOKENS", None)
 logging.getLogger("garminconnect").addHandler(logging.NullHandler())
@@ -69,12 +69,16 @@ def run(message):
         if action == "mfa":
             client.resume_login(message["challenge"], message["code"])
             return 200, session(client)
-        if action not in ("send", "verify") or not isinstance(message["token"], dict):
+        if action not in ("send", "verify", "unschedule", "schedule") or not isinstance(message["token"], dict):
             return 400, {}
         # Pass inline JSON only. login() also accepts a filesystem path.
         client.login(tokenstore=json.dumps(message["token"]))
         if session(client)["profile"] != message["profile"]:
             return 401, {}
+        if action == "unschedule":
+            workout_id = message["workoutId"]
+            state = unschedule(client, workout_id, message["date"])
+            return 200, {**session(client), "workoutId": workout_id, "removal": state}
         if action == "verify":
             workout_id = message["workoutId"]
             confirmed = verify_schedule(client, workout_id, message["date"])
@@ -88,7 +92,9 @@ def run(message):
     # After the first write, loss of confirmation must never trigger a second upload.
     result = session(client)
     try:
-        result["workoutId"] = upload(client, message["workout"])
+        result["workoutId"] = (
+            message["workoutId"] if action == "schedule" else upload(client, message["workout"])
+        )
         result["confirmed"] = schedule(client, result["workoutId"], message["date"])
         result.update(session(client))
     except Exception:

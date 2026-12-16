@@ -115,3 +115,38 @@ def schedule(client, workout_id, day):
         # A timeout or an empty response can follow a successful write. Only read from here.
         pass
     return verify_schedule(client, workout_id, day, just_sent=True)
+
+
+def calendar_entries(client, workout_id, day):
+    target = date.fromisoformat(day)
+    month = client.get_scheduled_workouts(target.year, target.month)
+    rows = month["calendarItems"]
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("calendar")
+    return [row for row in rows if matches(row, workout_id, day)]
+
+
+def unschedule(client, workout_id, day):
+    """Remove one verified scheduled occurrence, never its workout template."""
+    rows = calendar_entries(client, workout_id, day)
+    if len(rows) != 1 or rows[0].get("itemType") != "workout":
+        return "blocked"
+    entry = rows[0]
+    schedule_id = str(entry.get("id"))
+    if not schedule_id.isascii() or not schedule_id.isdigit() or not 0 < int(schedule_id) < 2**63:
+        return "blocked"
+    if str(entry.get("scheduledWorkoutId", schedule_id)) != schedule_id:
+        return "blocked"
+    try:
+        client.unschedule_workout(int(schedule_id))
+    except (GarminConnectAuthenticationError, GarminConnectTooManyRequestsError):
+        raise
+    except Exception:
+        # A successful DELETE can have an empty body. Re-read instead of repeating it.
+        pass
+    for delay in (0, 1):
+        if delay:
+            sleep(delay)
+        if not calendar_entries(client, workout_id, day):
+            return "removed"
+    return "unconfirmed"

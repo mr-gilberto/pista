@@ -147,3 +147,41 @@ class ConnectorTest(unittest.TestCase):
         with self.assertRaises(service.GarminConnectTooManyRequestsError):
             schedule(self.client, "123", DAY)
         self.client.get_scheduled_workouts.assert_not_called()
+
+    def test_unschedule_only_the_verified_occurrence_and_preserve_template(self):
+        args = {"profile": "12", "token": {"di_token": "access"}, "workoutId": "123", "date": DAY}
+        entry = {"id": 777, "date": DAY, "itemType": "workout", "workoutId": 123}
+        other = {**entry, "id": 778, "date": "2027-01-02"}
+        self.client.get_scheduled_workouts.side_effect = [
+            {"calendarItems": [entry, other]}, {"calendarItems": [entry, other]}, {"calendarItems": [other]}
+        ]
+        self.client.unschedule_workout.side_effect = ValueError("empty response")
+        status, data = self.request("unschedule", **args)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["removal"], "removed")
+        self.client.unschedule_workout.assert_called_once_with(777)
+        self.client.delete_workout.assert_not_called()
+        self.client.schedule_workout.assert_not_called()
+        self.client.schedule_workout.return_value = {"date": DAY, "workoutId": 123}
+        _, data = self.request("schedule", **args)
+        self.assertTrue(data["confirmed"])
+        self.client.schedule_workout.assert_called_once_with(123, DAY)
+        self.client.upload_workout.assert_not_called()
+
+    def test_unschedule_refuses_ambiguous_or_foreign_calendar_items(self):
+        args = {"token": {"di_token": "access"}, "workoutId": "123", "date": DAY}
+        entry = {"id": 777, "date": DAY, "itemType": "workout", "workoutId": 123}
+        self.assertEqual(self.request("unschedule", profile="7", **args), (401, {}))
+        for index, rows in enumerate(([], [entry, {**entry, "id": 778}],
+                                      [{**entry, "workoutId": 999}], [{**entry, "date": "2027-01-02"}],
+                                      [{**entry, "itemType": "activity"}], [{**entry, "id": None}],
+                                      [{**entry, "scheduledWorkoutId": 654}])):
+            self.client.get_scheduled_workouts.return_value = {"calendarItems": rows}
+            _, data = self.request("unschedule", profile="12", nonce=index, **args)
+            self.assertEqual(data["removal"], "blocked")
+        self.client.unschedule_workout.assert_not_called()
+        self.client.delete_workout.assert_not_called()
+        self.client.get_scheduled_workouts.return_value = {"calendarItems": [entry]}
+        _, data = self.request("unschedule", profile="12", nonce=20, **args)
+        self.assertEqual(data["removal"], "unconfirmed")
+        self.client.unschedule_workout.assert_called_once_with(777)
