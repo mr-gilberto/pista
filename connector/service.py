@@ -15,7 +15,7 @@ from garminconnect import (
     GarminConnectTooManyRequestsError,
 )
 
-from workouts import schedule, upload
+from workouts import schedule, upload, verify_schedule
 
 os.environ.pop("GARMINTOKENS", None)
 logging.getLogger("garminconnect").addHandler(logging.NullHandler())
@@ -69,12 +69,16 @@ def run(message):
         if action == "mfa":
             client.resume_login(message["challenge"], message["code"])
             return 200, session(client)
-        if action != "send" or not isinstance(message["token"], dict):
+        if action not in ("send", "verify") or not isinstance(message["token"], dict):
             return 400, {}
         # Pass inline JSON only. login() also accepts a filesystem path.
         client.login(tokenstore=json.dumps(message["token"]))
         if session(client)["profile"] != message["profile"]:
             return 401, {}
+        if action == "verify":
+            workout_id = message["workoutId"]
+            confirmed = verify_schedule(client, workout_id, message["date"])
+            return 200, {**session(client), "workoutId": workout_id, "confirmed": confirmed}
     except GarminConnectTooManyRequestsError:
         return 429, {}
     except GarminConnectAuthenticationError:

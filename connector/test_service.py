@@ -25,6 +25,7 @@ HOST = "pista.example"
 
 class ConnectorTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("workouts.sleep"))
         self.key = Ed25519PrivateKey.generate()
         public = base64.urlsafe_b64encode(self.key.public_key().public_bytes_raw()).decode()
         self.enterContext(patch.dict(os.environ, PISTA_PUBLIC_KEY=public, RENDER_EXTERNAL_HOSTNAME=HOST))
@@ -95,3 +96,54 @@ class ConnectorTest(unittest.TestCase):
         self.client.get_scheduled_workouts_by_period.return_value = [{"date": DAY, "workoutId": 123}]
         self.assertFalse(schedule(self.client, "456", DAY))
         self.assertTrue(schedule(self.client, "123", DAY))
+
+    def test_calendar_recovers_a_lost_schedule_response_without_writing_twice(self):
+        self.client.schedule_workout.side_effect = TimeoutError()
+        self.client.get_scheduled_workouts_by_period.side_effect = ConnectionError()
+        self.client.get_scheduled_workouts.return_value = {"calendarItems": [
+            {"itemType": "workout", "id": 891, "workoutId": 123, "date": DAY}
+        ]}
+        self.assertTrue(schedule(self.client, "123", DAY))
+        self.client.schedule_workout.assert_called_once_with(123, DAY)
+        self.client.get_scheduled_workouts.assert_called_once_with(2027, 1)
+
+    def test_nested_schedule_and_delayed_calendar(self):
+        self.client.schedule_workout.return_value = {}
+        self.client.get_scheduled_workouts_by_period.return_value = {"workoutSchedules": [
+            {"workout": {"workoutId": 123}, "calendarDate": DAY}
+        ]}
+        self.assertTrue(schedule(self.client, "123", DAY))
+        self.client.get_scheduled_workouts.assert_not_called()
+        self.client.get_scheduled_workouts_by_period.return_value = []
+        self.client.get_scheduled_workouts.return_value = {"calendarItems": [
+            {"date": DAY, "workoutId": 123, "itemType": "workout"}
+        ]}
+        self.assertTrue(schedule(self.client, "123", DAY))
+
+    def test_verify_is_read_only_and_requires_account_day_and_workout(self):
+        args = {"date": DAY, "token": {"di_token": "access"}, "workoutId": "123"}
+        self.assertEqual(self.request("verify", profile="7", **args), (401, {}))
+        self.client.get_scheduled_workouts_by_period.assert_not_called()
+        self.client.get_scheduled_workouts_by_period.return_value = []
+        items = [
+            {"date": DAY, "itemType": "activity", "workoutId": 123},
+            {"date": DAY, "itemType": "workout", "id": 123, "workoutId": 456},
+            {"date": "2027-01-02", "itemType": "workout", "workoutId": 123},
+        ]
+        self.client.get_scheduled_workouts.return_value = {"calendarItems": items}
+        status, data = self.request("verify", profile="12", **args)
+        self.assertEqual(status, 200)
+        self.assertFalse(data["confirmed"])
+        items.append({"date": DAY, "itemType": "workout", "workoutId": 123})
+        status, data = self.request("verify", profile="12", nonce=2, **args)
+        self.assertTrue(data["confirmed"])
+        self.assertEqual(data["workoutId"], "123")
+        self.client.upload_workout.assert_not_called()
+        self.client.schedule_workout.assert_not_called()
+
+    def test_rate_limit_stops_automatic_reads(self):
+        self.client.schedule_workout.return_value = {}
+        self.client.get_scheduled_workouts_by_period.side_effect = service.GarminConnectTooManyRequestsError()
+        with self.assertRaises(service.GarminConnectTooManyRequestsError):
+            schedule(self.client, "123", DAY)
+        self.client.get_scheduled_workouts.assert_not_called()

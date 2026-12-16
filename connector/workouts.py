@@ -2,6 +2,9 @@
 
 from datetime import date
 from math import isfinite
+from time import sleep
+
+from garminconnect import GarminConnectAuthenticationError, GarminConnectTooManyRequestsError
 
 SPORT = {"sportTypeId": 1, "sportTypeKey": "running", "displayOrder": 1}
 STEPS = {
@@ -68,17 +71,47 @@ def upload(client, workout):
     return workout_id
 
 
+def matches(item, workout_id, day):
+    if not isinstance(item, dict) or item.get("itemType", "workout") != "workout":
+        return False
+    # A calendar item's own id identifies the schedule, not the workout.
+    template = item.get("workout")
+    key = item.get("workoutId")
+    if key is None and isinstance(template, dict):
+        key = template.get("workoutId")
+    return str(key) == workout_id and (item.get("date") or item.get("calendarDate")) == day
+
+
+def verify_schedule(client, workout_id, day, *, just_sent=False):
+    target = date.fromisoformat(day)
+    try:
+        items = client.get_scheduled_workouts_by_period(day, day)
+        if isinstance(items, dict):
+            items = items.get("workoutSchedules", items.get("calendarItems", []))
+        if isinstance(items, list) and any(matches(row, workout_id, day) for row in items):
+            return True
+    except (GarminConnectAuthenticationError, GarminConnectTooManyRequestsError):
+        raise
+    except Exception:
+        # The daily schedule and the visible calendar are separate Garmin reads.
+        pass
+    if just_sent:
+        sleep(1)
+    month = client.get_scheduled_workouts(target.year, target.month)
+    items = month.get("calendarItems") if isinstance(month, dict) else None
+    return isinstance(items, list) and any(matches(row, workout_id, day) for row in items)
+
+
 def schedule(client, workout_id, day):
     if date.fromisoformat(day).isoformat() != day:
         raise ValueError("date")
-    response = client.schedule_workout(int(workout_id), day)
-    if isinstance(response, dict) and str(response.get("workoutId")) == workout_id and response.get("date") == day:
-        return True
-    items = client.get_scheduled_workouts_by_period(day, day)
-    if isinstance(items, dict):
-        items = items.get("workoutSchedules", [])
-    return any(
-        isinstance(item, dict) and str(item.get("workoutId")) == workout_id
-        and item.get("date", item.get("calendarDate")) == day
-        for item in items
-    )
+    try:
+        receipt = client.schedule_workout(int(workout_id), day)
+        if matches(receipt, workout_id, day):
+            return True
+    except (GarminConnectAuthenticationError, GarminConnectTooManyRequestsError):
+        raise
+    except Exception:
+        # A timeout or an empty response can follow a successful write. Only read from here.
+        pass
+    return verify_schedule(client, workout_id, day, just_sent=True)
