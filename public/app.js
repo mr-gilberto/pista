@@ -50,6 +50,7 @@ if(mode!=='heart')p.z=0
 if(mode==='speed'){p.pace=+$('pace').value;p.margin=+$('margin').value}
 if((blocks.length===1||active===blocks.length-1)&&$('last').checked&&p.r!=='x'&&p.n>1)p.last=true
 const ids=canonical(p)
+if(order.length&&!validOrder(order,ids))order=adaptOrder(order,ids)
 if(order.length&&validOrder(order,ids)&&order.join()!=ids.join())p.order=order.slice()
 else order=[]
 return p}
@@ -116,7 +117,8 @@ for(let id of ['h','c','w','a','paceRead']){
 }
 $('cancel').onclick=()=>$('timer').close()
 $('apply').onclick=()=>{
- let min=Math.round($('mins').scrollTop/48),v=min*60+Math.round($('secs').scrollTop/48)
+ const picked=id=>Math.min($(id).children.length-1,Math.max(0,Math.round($(id).scrollTop/48)))
+ let min=picked('mins'),v=min*60+picked('secs')
  if(editing==='gap'){blocks[gapIndex].gap=v;$('timer').close();refresh();return}
  if(editing==='warm'||editing==='cool'){if(min>180)return;$('timer').close();edges(editing==='warm'?min:warm,editing==='cool'?min:cool);return}
  if(editing==='pace'&&(v<90||v>1200)){$('what').textContent='Elige entre 1:30 y 20:00 min/km';return}
@@ -191,6 +193,16 @@ function canonical(p){
  if(p.c)ids.push('c')
  return ids
 }
+// Retain relative positions of existing segments when the number of repeats changes.
+function adaptOrder(previous,ids){
+ const kept=previous.filter(x=>ids.includes(x))
+ for(const [index,id] of ids.entries()){
+  if(kept.includes(id))continue
+  const at=index?kept.indexOf(ids[index-1])+1:0
+  kept.splice(at,0,id)
+ }
+ return kept
+}
 function validOrder(seq,ids){return seq.length===ids.length&&new Set(seq).size===ids.length&&seq.every(x=>ids.includes(x))}
 function relocate(ids,from,to){
  const copy=ids.slice()
@@ -254,39 +266,50 @@ $('last').onchange=refresh
 const graph=$('bars')
 graph.style.cursor='grab'
 graph.title='Arrastra una barra para mover el segmento'
-let moving=null
-function nearest(x){
- let best=-1,distance=Infinity
- Array.from(graph.children).forEach((b,i)=>{
-  const rect=b.getBoundingClientRect(),d=Math.abs(x-rect.left-rect.width/2)
-  if(d<distance){best=i;distance=d}
- })
- return best
+// Freeze the hit areas before any transforms. A moving bar must never chase its own hit test.
+function nearest(centers,x){
+ return centers.reduce((best,c,i)=>Math.abs(c-x)<Math.abs(centers[best]-x)?i:best,0)
 }
-graph.onpointerdown=e=>{
- if(!e.isPrimary||e.button!==0||!graph.children.length)return
- const p=get(),ids=p.order||canonical(p),from=nearest(e.clientX)
- graph.setPointerCapture(e.pointerId)
- moving={ids,from,to:from,x:e.clientX}
- graph.children[from].style.background='#ff854f'
+function destination(centers,from,to,x){
+ const dir=Math.sign(x-centers[from])
+ if(!dir)return from
+ const neighbor=centers[from+dir]
+ if(neighbor===undefined)return from
+ const distance=Math.abs(x-centers[from])
+ const threshold=Math.min(24,Math.abs(neighbor-centers[from])*.4)
+ if(distance<threshold*(to===from?1:.55))return from
+ const next=nearest(centers,x)
+ if(next===from)return from+dir
+ if(to!==from&&next!==to&&Math.abs(x-centers[to])-Math.abs(x-centers[next])<3)return to
+ return next
 }
-graph.onpointermove=e=>{
- if(!moving||!e.isPrimary)return
- const m=moving
- graph.children[m.to].style.outline=''
- m.to=nearest(e.clientX)
- graph.children[m.to].style.outline='2px solid white'
- graph.children[m.from].style.transform='translateX('+(e.clientX-m.x)+'px)'
-}
-graph.onpointerup=()=>{
- if(!moving)return
- const {ids,from,to}=moving
- moving=null
- if(from!==to)order=relocate(ids,from,to)
- refresh()
-}
-graph.onpointercancel=graph.onlostpointercapture=()=>{if(moving){moving=null;refresh()}}
-
+gesture(graph,'x',e=>{
+ if(!graph.children.length)return
+ const p=get(),ids=p.order||canonical(p)
+ const bars=Array.from(graph.children)
+ const centers=bars.map(b=>{const r=b.getBoundingClientRect();return r.left+r.width/2})
+ const from=nearest(centers,e.clientX)
+ let to=from
+ return {
+  update(dx){
+   to=destination(centers,from,to,centers[from]+dx)
+   bars.forEach((bar,j)=>{
+    bar.style.outline=j===to?'2px solid white':''
+    if(j===from){
+     bar.style.background='#ff854f'
+     bar.style.transform='translateX('+dx+'px)'
+    }
+   })
+   $('dragHint').textContent=titles[ids[from][0]]+' · Paso '+(from+1)+' → '+(to+1)
+  },
+  finish(){
+   if(from!==to)order=relocate(ids,from,to)
+   $('dragHint').textContent='Arrastra las barras para ordenar · Desliza ↔ para ajustar'
+   refresh()
+   if(from!==to)$('msg').textContent='Paso movido de '+(from+1)+' a '+(to+1)
+  }
+ }
+})
 
 const block=(n,w,a=120,u='m',gap=a)=>({n,u,w,r:'s',a,t:400,h:0,c:0,kind:'recovery',z:0,gap})
 const combo=(label,...blocks)=>({label,blocks,h:10,c:0})
@@ -327,7 +350,7 @@ function showBlock(){
  loadOne({...b,h:blocks.length===1?warm:0,c:blocks.length===1?cool:0})
 }
 function keep(){
- if($('send').disabled)return false
+ if($('send').disabled){$('msg').textContent='Revisa los valores del bloque activo antes de moverlo.';return false}
  blocks[active]=current()
  if(blocks.length===1){warm=blocks[0].h;cool=blocks[0].c}
  return true
@@ -338,7 +361,7 @@ function change(fn){
 
  if(blocks.length>1)for(const b of blocks){
   b.h=b.c=0;if(b!==blocks.at(-1))delete b.last
-  if(b.order){b.order=b.order.filter(id=>id!=='h'&&id!=='c');if(!validOrder(b.order,canonical(b)))delete b.order}
+  if(b.order){b.order=b.order.filter(id=>id!=='h'&&id!=='c');b.order=adaptOrder(b.order,canonical(b))}
  }
  showBlock()
  const box=$('blockRows'),r=box.children[active].getBoundingClientRect(),view=box.getBoundingClientRect()
@@ -409,93 +432,119 @@ $('warmUp').onclick=()=>timerGap(warm*60,'warm')
 $('coolDown').onclick=()=>timerGap(cool*60,'cool')
 
 function stepFor(unit){return unit==='m'?50:unit==='s'?5:1}
-function slide(el,readValue,render,commit,step=1,min=0,max=180,pixels=12){
- let g,suppress=false
- const resolve=x=>typeof x==='function'?x():x
+// Commit the last preview once, including when the OS takes over a recognized drag.
+// A vertical scroll over an unclaimed horizontal control is always left to the browser.
+function gesture(el,axis,begin){
+ let session=null,suppress=false
+ const horizontal=axis==='x'
  el.onpointerdown=e=>{
-  if(!e.isPrimary||e.button!==0||busy||g)return
+  if(!e.isPrimary||e.button!==0||busy||session)return
   suppress=false
-  const capture=el.id==='days'?e.target:el
-  capture.setPointerCapture(e.pointerId)
-  const v=readValue()
-  g={id:e.pointerId,x:e.clientX,y:e.clientY,v,final:v}
+  const actions=begin(e)
+  if(!actions)return
+  const target=el.id==='days'?e.target:el
+  target.setPointerCapture(e.pointerId)
+  session={id:e.pointerId,x:e.clientX,y:e.clientY,actions}
  }
  function update(e){
-  if(!g||e.pointerId!==g.id)return
-  const dx=e.clientX-g.x,dy=e.clientY-g.y
+  const g=session
+  if(!g||g.id!==e.pointerId)return
+  const dx=e.clientX-g.x,dy=e.clientY-g.y,d=horizontal?dx:dy
   if(!g.drag){
-   if(Math.abs(dy)>7&&Math.abs(dy)>Math.abs(dx)){g=null;suppress=true;return}
-   if(Math.abs(dx)<(el.id==='days'?resolve(pixels)/2:8))return
+   if(horizontal&&Math.abs(dy)>7&&Math.abs(dy)>Math.abs(dx)*1.2){
+    session=null;suppress=true;return
+   }
+   if(Math.abs(d)<6)return
    g.drag=suppress=true
    el.classList.add('sliding')
   }
-  const count=el.id==='days'?Math.round(Math.abs(dx)/resolve(pixels)):Math.floor((Math.abs(dx)-8)/resolve(pixels))+1
-  g.final=Math.min(resolve(max),Math.max(min,g.v+Math.sign(dx)*count*resolve(step)))
-  render(g.final)
+  g.actions.update(d,e)
+ }
+ function end(e,normal){
+  if(!session||session.id!==e.pointerId)return
+  if(normal&&!session.drag)update(e)
+  const g=session;session=null
+  el.classList.remove('sliding')
+  if(g?.drag)g.actions.finish()
+  else if(normal)g?.actions.tap?.()
  }
  el.onpointermove=update
- el.onpointercancel=el.onlostpointercapture=e=>{
-  if(!g||g.id!==e.pointerId)return
-  const prev=g;g=null;el.classList.remove('sliding')
-  if(prev.drag)render(prev.v)
- }
- el.onpointerup=e=>{
-  update(e)
-  if(!g||g.id!==e.pointerId)return
-  const prev=g;g=null;el.classList.remove('sliding')
-  if(prev.drag&&prev.final!==prev.v)commit(prev.final)
- }
- el.addEventListener('click',e=>{if(suppress&&e.detail){e.preventDefault();e.stopImmediatePropagation();suppress=false}},true)
+ el.onpointerup=e=>end(e,true)
+ el.onpointercancel=el.onlostpointercapture=e=>end(e,false)
+ el.addEventListener('click',e=>{
+  if(suppress&&e.detail){e.preventDefault();e.stopImmediatePropagation();suppress=false}
+ },true)
+}
+function slide(el,readValue,render,commit,step=1,min=0,max=180,pixels=12){
+ const resolve=x=>typeof x==='function'?x():x
+ gesture(el,'x',()=>{
+  const start=readValue(),unit=resolve(step),limit=resolve(max)
+  if(!Number.isFinite(start))return
+  let final=start,last=0
+  return {
+   update(dx){
+    const count=Math.abs(dx)<6?0:Math.sign(dx)*(1+Math.floor((Math.abs(dx)-6)/pixels))
+    // Ignore small direction reversals near a step boundary.
+    if(count!==last&&Math.abs(count)<Math.abs(last)&&Math.abs(dx)>6+(Math.abs(last)-1)*pixels-4)return
+    last=count
+    final=Math.min(limit,Math.max(min,start+count*unit))
+    render(final)
+   },
+   finish(){if(final!==start)commit(final)}
+  }
+ })
 }
 function sortable(handle,row,box,i,move,tap){
- let g,frame
- function locate(){
-  if(!g||!row.isConnected)return
-  const dy=g.y-g.start+box.scrollTop-g.scroll
-  row.style.transform='translateY('+dy+'px)'
-  const center=g.centers[i]+dy
-  g.to=g.centers.reduce((best,y,j)=>Math.abs(y-center)<Math.abs(g.centers[best]-center)?j:best,i)
-  Array.from(box.children).forEach((item,j)=>{
-   item.style.transform=j===i?row.style.transform:
-    j>i&&j<=g.to?'translateY(-'+g.height+'px)':j<i&&j>=g.to?'translateY('+g.height+'px)':''
-  })
- }
- function tick(){
-  if(!g||!row.isConnected)return
-  const r=box.getBoundingClientRect()
-  const edge=Math.min(r.bottom,$('dock').getBoundingClientRect().top>r.top?$('dock').getBoundingClientRect().top:innerHeight,innerHeight)
-  const speed=g.y<Math.max(0,r.top)+32?-7:g.y>edge-32?7:0
-  if(speed){box.scrollTop+=speed;locate()}
-  frame=requestAnimationFrame(tick)
- }
- handle.onpointerdown=e=>{
-  if(!e.isPrimary||e.button!==0||busy||g)return
-  handle.setPointerCapture(e.pointerId)
+ gesture(handle,'y',e=>{
+  if($('send').disabled){$('msg').textContent='Corrige el bloque activo antes de moverlo.';return}
   const rects=Array.from(box.children,x=>x.getBoundingClientRect())
-  g={id:e.pointerId,start:e.clientY,y:e.clientY,to:i,scroll:box.scrollTop,
-   centers:rects.map(r=>r.top+r.height/2),height:row.offsetHeight+(rects[1]?rects[1].top-rects[0].bottom:0)}
- }
- handle.onpointermove=e=>{
-  if(!g||e.pointerId!==g.id)return
-  g.y=e.clientY
-  if(!g.drag){
-   if(Math.abs(g.y-g.start)<6)return
-   g.drag=true;row.classList.add('lift');tick()
+  const centers=rects.map(r=>r.top+r.height/2)
+  const height=rects[i].height+(rects[1]?rects[1].top-rects[0].bottom:0)
+  const startY=e.clientY
+  const startScroll=box.scrollTop,startTop=box.getBoundingClientRect().top
+  let to=i,y=e.clientY,frame=null
+  function locate(){
+   const dy=y-startY+box.scrollTop-startScroll+startTop-box.getBoundingClientRect().top
+   to=destination(centers,i,to,centers[i]+dy)
+   row.dataset.position=(to+1)+' / '+centers.length
+   Array.from(box.children).forEach((item,j)=>{
+    const shift=j===i?dy:j>i&&j<=to?-height:j<i&&j>=to?height:0
+    item.style.transform='translateY('+shift+'px)'
+   })
   }
-  locate()
- }
- function end(e,apply){
-  if(!g||e.pointerId!==g.id)return
-  cancelAnimationFrame(frame)
-  const prev=g;g=null
-  row.classList.remove('lift')
-  for(const item of box.children)item.style.transform=''
-  if(!apply){box.scrollTop=prev.scroll;return}
-  if(prev.to!==i)move(prev.to)
-  else if(!prev.drag)tap?.()
- }
- handle.onpointerup=e=>end(e,true)
- handle.onpointercancel=handle.onlostpointercapture=e=>end(e,false)
+  function tick(){
+   if(!row.isConnected)return
+   const r=box.getBoundingClientRect(),dock=$('dock').getBoundingClientRect()
+   const bottom=Math.min(innerHeight,dock.top>r.top?dock.top:innerHeight)
+   const low=Math.min(r.bottom,bottom),high=Math.max(0,r.top)
+   const speed=y<high+28?-6:y>low-28?6:0
+   if(speed&&Math.sign(speed)===Math.sign(y-startY)){
+    const old=box.scrollTop
+    box.scrollTop+=speed
+    if(old===box.scrollTop&&((speed>0&&r.bottom>bottom)||(speed<0&&r.top<0)))window.scrollBy(0,speed)
+    locate()
+   }
+   frame=requestAnimationFrame(tick)
+  }
+  return {
+   tap,
+   update(d,event){
+    y=event.clientY
+    if(frame===null){row.classList.add('lift');frame=requestAnimationFrame(tick)}
+    locate()
+   },
+   finish(){
+    cancelAnimationFrame(frame)
+    row.classList.remove('lift')
+    delete row.dataset.position
+    for(const item of box.children)item.style.transform=''
+    if(to!==i){
+     move(to)
+     $('msg').textContent=(box.id==='blockRows'?'Bloque':'Paso')+' movido de '+(i+1)+' a '+(to+1)
+    }
+   }
+  }
+ })
  handle.onclick=e=>{if(!e.detail)tap?.()}
 }
 function bindRow(row,b,i){
@@ -523,7 +572,7 @@ function bindRow(row,b,i){
   render(b[k]);row.append(btn)
   const edit=x=>change(()=>{
    active=i;blocks[i][k]=x
-   if(k==='n'){delete blocks[i].order;if(x===1)delete blocks[i].last}
+   if(k==='n'){if(x===1)delete blocks[i].last;if(blocks[i].order)blocks[i].order=adaptOrder(blocks[i].order,canonical(blocks[i]))}
   })
   btn.onclick=()=>{
    if(k==='gap'){gapIndex=i;timerGap(b.gap);return}
@@ -556,7 +605,19 @@ for(const [id,readV,setV] of [['warmUp',()=>warm,v=>edges(v,cool)],['coolDown',(
  slide($(id),readV,v=>$(id).value=v,setV)
 }
 slide($('paceRead'),()=>+$('pace').value,v=>$('paceRead').textContent=clock(v),v=>{$('pace').value=v;refresh()},1,90,1200,5)
-slide($('days'),()=>selected,v=>Array.from($('days').children).forEach((b,i)=>b.className=i===v?'on':''),v=>{selected=v;calendar();refresh()},1,0,6,()=>Math.max(1,$('days').clientWidth/7))
+gesture($('days'),'x',()=>{
+ const days=Array.from($('days').children)
+ const centers=days.map(day=>{const r=day.getBoundingClientRect();return r.left+r.width/2})
+ let day=selected
+ return {
+  update(dx,e){
+   const next=nearest(centers,e.clientX)
+   if(Math.abs(e.clientX-centers[day])-Math.abs(e.clientX-centers[next])>5)day=next
+   days.forEach((b,i)=>b.className=i===day?'on':'')
+  },
+  finish(){selected=day;calendar();refresh()}
+ }
+})
 let sessionId='',saving=false
 async function syncFavorites(op,series){
  const sid=sessionId

@@ -67,6 +67,22 @@
 .combos .pick .spark{display:none}
 #more{width:100%;margin:6px 0 10px;color:#22543e;background:transparent;min-height:44px}
 #more[hidden],#types[hidden]{display:none}
+
+.planrow .grip,.block button{touch-action:none;min-height:48px;align-self:stretch;cursor:grab}
+.planrow .grip{width:100%}
+.lift[data-position]::after{content:attr(data-position);position:absolute;right:6px;top:-4px;background:#163b30;color:white;font:600 12px Arial;padding:3px 8px;border-radius:14px;pointer-events:none}
+.planrow:not(.lift),.block:not(.lift){transition:transform .12s ease}
+#bars{touch-action:none;min-height:52px;gap:2px}
+#bars i{min-width:0}
+#bars.sliding i{opacity:.8}
+#bars.sliding i[style*="translateX"]{opacity:1;position:relative;z-index:2}
+input[type=range]{height:44px;touch-action:none}
+.wheel{touch-action:pan-y;scroll-behavior:auto;overscroll-behavior:none}
+.wheel button{scroll-snap-stop:normal}
+.planrow button,.block button,.rail,#days button,#bars,.wheel,#paceRead,#coolDown,#warmUp{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.planrow button:active,.block button:active,.rail:active,#days button:active,.wheel button:active{transform:none}
+#blockRows,#sequence{scroll-behavior:auto}
+@media(prefers-reduced-motion:reduce){.planrow,.block{transition:none!important}}
 </style>
 <main><header><strong><i>///</i> PISTA</strong><button id=status>Conectar</button></header>
 <div class=row><h1>Series de carrera</h1><b id=date></b></div><div class=days id=days></div>
