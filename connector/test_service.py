@@ -70,6 +70,21 @@ class ConnectorTest(unittest.TestCase):
             self.assertEqual(self.request("login", email="a@example.org", password="private",
                                           nonce=expected), (expected, {}))
 
+    def test_session_exports_only_garmin_tokens_and_clears_credentials(self):
+        self.client.client.dumps.return_value = json.dumps({
+            "di_token": "access", "di_refresh_token": "refresh", "di_client_id": "app",
+            "password": "secret", "email": "a@example.org", "cookies": ["cookie"], "code": "123456",
+        })
+        message = {"action": "login", "email": "a@example.org", "password": "secret"}
+        status, data = service.run(message)
+        self.assertEqual(status, 200)
+        self.assertEqual(message, {"action": "login"})
+        self.assertIsNone(self.client.password)
+        self.assertIsNone(self.client.username)
+        self.assertEqual(data, {"profile": "12", "token": {
+            "di_token": "access", "di_refresh_token": "refresh", "di_client_id": "app"
+        }})
+
     def test_account_and_schedule(self):
         args = {"workout": WORKOUT, "date": DAY, "token": {"di_token": "access"}}
         self.assertEqual(self.request("send", profile="7", **args), (401, {}))

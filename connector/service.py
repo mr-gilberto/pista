@@ -50,7 +50,14 @@ def verify(raw, signature):
 def session(client):
     if not client.profile_id:
         raise ValueError()
-    tokens = json.loads(client.client.dumps())
+    # Do not pass additional fields through if the library changes its export format.
+    exported = json.loads(client.client.dumps())
+    tokens = {
+        key: exported[key] for key in ("di_token", "di_refresh_token", "di_client_id")
+        if isinstance(exported.get(key), str) and exported[key]
+    }
+    if not tokens.get("di_token"):
+        raise ValueError()
     return {"profile": str(client.profile_id), "token": tokens}
 
 
@@ -60,14 +67,17 @@ def run(message):
         return 200, {"ok": True}
     try:
         if action == "login":
-            client = Garmin(message["email"], message["password"], return_on_mfa=True, retry_attempts=0)
-            status, state = client.login()
+            client = Garmin(message.pop("email"), message.pop("password"), return_on_mfa=True, retry_attempts=0)
+            try:
+                status, state = client.login()
+            finally:
+                client.username = client.password = None
             if status == "needs_mfa":
                 return 200, {"challenge": state}
             return 200, session(client)
         client = Garmin(return_on_mfa=True, retry_attempts=0)
         if action == "mfa":
-            client.resume_login(message["challenge"], message["code"])
+            client.resume_login(message.pop("challenge"), message.pop("code"))
             return 200, session(client)
         if action not in ("send", "verify", "unschedule", "schedule") or not isinstance(message["token"], dict):
             return 400, {}
