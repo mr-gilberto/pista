@@ -204,7 +204,7 @@ let linkedAccounts=[],customKeys=[],keyRoute=''
 const canConfigure=()=>googleUser&&config.includes('session')&&config.includes('db')
 const providerName=route=>route==='garmin'?'Garmin Connect':'Intervals.icu'
 function calendarUrl(route,date){
- if(route==='garmin')return 'https://connect.garmin.com/modern/calendar'
+ if(route==='garmin')return 'https://connect.garmin.com/app/calendar'
  const monday=new Date(date+'T00:00:00Z')
  monday.setUTCDate(monday.getUTCDate()-(monday.getUTCDay()+6)%7)
  return 'https://intervals.icu/?w='+monday.toISOString().slice(0,10)
@@ -250,7 +250,10 @@ function showKeys(route){
  closeKeys()
  keyRoute=route
  const direct=route==='garmin'
- $('viaIntervals').hidden=!direct
+ $('personalGarmin').hidden=$('viaIntervals').hidden=!direct
+ $('appSetupLabel').hidden=!direct
+ $('appSetup').open=!direct||customKeys.includes(route)
+ $('clientIdHelp').textContent=direct?'Identifica tu aplicación en el portal de Garmin. Aparece junto al Client Secret.':'En Intervals.icu, abre Manage App y copia el Client ID. La clave personal y el número de atleta no sirven aquí.'
  $('connectWatch').href=$('intervalsSettings').href
  $('useIntervals').hidden=linkedAccounts.includes('intervals')
  $('jumpToKeys').textContent='Ya tengo las claves de '+providerName(route)
@@ -270,7 +273,7 @@ function showKeys(route){
  $('linkMessage').textContent=''
  renderAccount()
  $('connectionForm').focus({preventScroll:true})
- $('connectionForm').scrollIntoView({block:'start'})
+ $(customKeys.includes(route)?'appSetup':'connectionForm').scrollIntoView({block:'start'})
 }
 $('jumpToKeys').onclick=()=>{
  $('clientId').focus({preventScroll:true})
@@ -296,6 +299,7 @@ $('copyUri').onclick=async()=>{
 $('cancelKeys').onclick=()=>{closeKeys();renderAccount()}
 async function changeConnection(action,route){
  if(!canConfigure()||accountChange||checking||busy||serverError)return
+ if(action==='save'&&(!keyRoute||!$('appSetup').open))return
  const input={action,provider:route}
  if(action==='save'){
   input.clientId=$('clientId').value.trim()

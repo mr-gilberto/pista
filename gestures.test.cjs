@@ -370,6 +370,10 @@ test('Setup links follow the selected provider and copying uses only its own cal
  await new Promise(r=>setImmediate(r))
  const original=JSON.stringify(read('snapshot()'))
  get('linkGarmin').onclick()
+ assert.equal(get('appSetup').open,false)
+ assert.equal(get('personalGarmin').hidden,false)
+ assert.match(get('clientIdHelp').textContent,/aplicación/)
+ get('appSetup').open=true
  assert.equal(get('registerApp').href,'https://www.garmin.com/en-US/forms/StarterGarminConnectDeveloperAccess/')
  assert.equal(get('manageApp').href,'https://developerportal.garmin.com/')
  assert.equal(get('viaIntervals').hidden,false)
@@ -378,6 +382,8 @@ test('Setup links follow the selected provider and copying uses only its own cal
  assert.deepEqual(copied,[location.origin+'/api/garmin/callback'])
  assert.equal(get('returnUri').hidden,false)
  get('useIntervals').onclick()
+ assert.equal(get('appSetup').open,true)
+ assert.equal(get('personalGarmin').hidden,true)
  assert.equal(get('registerApp').href,'https://intervals.icu/oauth/apply')
  assert.equal(get('manageApp').href,'https://intervals.icu/settings/apps')
  assert.equal(get('viaIntervals').hidden,true)
@@ -391,7 +397,7 @@ test('Setup links follow the selected provider and copying uses only its own cal
 })
 test('Calendar links use the chosen provider and the Monday of the scheduled local week',()=>{
  const {read}=editor()
- assert.equal(read("calendarUrl('garmin','2027-01-03')"),'https://connect.garmin.com/modern/calendar')
+ assert.equal(read("calendarUrl('garmin','2027-01-03')"),'https://connect.garmin.com/app/calendar')
  assert.equal(read("calendarUrl('intervals','2027-01-03')"),'https://intervals.icu/?w=2026-12-28')
  assert.equal(read("calendarUrl('intervals','2027-01-04')"),'https://intervals.icu/?w=2027-01-04')
 })

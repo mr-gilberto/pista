@@ -212,6 +212,11 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #12
 #auth #viaIntervals{background:#f3f7ee;border-radius:12px;padding:12px;margin:12px 0}
 #auth #viaIntervals p{margin-top:0}
 #auth #viaIntervals .secondary{font-size:14px;margin-top:0}
+#auth #appSetup{margin:0}
+#auth #appSetup summary{padding:13px 0;font-size:14px;color:#24513e}
+#auth #personalGarmin{margin:16px 0}
+#auth #personalGarmin p{margin:6px 0 12px}
+#auth #clientIdHelp{display:block;padding:0;font-weight:400;line-height:1.45;margin-top:5px}
 #auth #jumpToKeys{font-size:14px;text-decoration:underline;margin:0}
 #auth #copyUri{color:#24513e;background:#f2f6ef;border:1px solid #dae5d7;margin-top:8px;font-size:14px}
 #auth .calendarLink{display:flex;align-items:center;justify-content:center;min-height:44px;font-size:14px;font-weight:600}
@@ -274,7 +279,7 @@ body:has(#auth:not([hidden])){padding-bottom:0}
   <div id=destinations hidden>
    <div class=provider id=garminCard hidden>
     <div class=row><h2>Garmin Connect</h2><small id=garminState></small></div>
-    <p>Envía tus entrenos directamente a Garmin.</p>
+    <p>Elige cómo llevar tus entrenos al reloj.</p>
     <button class=on id=linkGarmin>Vincular Garmin</button>
     <button class=secondary id=garminKeys hidden>Editar claves</button>
     <a class="calendarLink outbound" id=garminCalendar target=_blank rel="noopener noreferrer" hidden>Ver calendario de Garmin</a>
@@ -297,11 +302,20 @@ body:has(#auth:not([hidden])){padding-bottom:0}
     </div>
    </div>
    <form id=connectionForm hidden autocomplete=off tabindex=-1>
+    <div id=personalGarmin hidden>
+     <b>¿Garmin te dio una sola clave?</b>
+     <p>Tu clave personal no incluye un ID de cliente. Sirve para consultar datos y no permite enviar entrenos. No la pegues aquí.</p>
+     <a class="accountLink outbound" href="https://connect.garmin.com/app/workouts" target=_blank rel="noopener noreferrer">Crear un entreno manual en Garmin</a>
+     <p>En Garmin, elige <b>Crear una sesión de entrenamiento</b> y selecciona <b>Carrera</b>.</p>
+    </div>
     <div id=viaIntervals hidden>
-     <p><b>¿Tienes una cuenta personal de Garmin?</b> En los ajustes de Intervals.icu, busca Garmin Connect y activa <b>Upload planned workouts</b> para carrera.</p>
+     <p><b>Sincronizar con Intervals.icu</b></p>
+     <p>En los ajustes de Intervals.icu, busca Garmin Connect y activa <b>Upload planned workouts</b> para carrera.</p>
      <a class="accountLink outbound" id=connectWatch target=_blank rel="noopener noreferrer">Conectar reloj en Intervals.icu</a>
      <button type=button class=secondary id=useIntervals>Vincular Intervals.icu con Pista</button>
     </div>
+    <details id=appSetup>
+    <summary id=appSetupLabel>Acceso para aplicaciones de Garmin</summary>
     <button type=button class=secondary id=jumpToKeys>Ya tengo las claves</button>
     <div class=setupStep>
      <h3><span>1</span><b id=setupTitle></b></h3>
@@ -318,12 +332,14 @@ body:has(#auth:not([hidden])){padding-bottom:0}
     <div class=setupStep>
      <h3><span>3</span>Vuelve a Pista</h3>
      <p>Pega las claves de la aplicación y autoriza el acceso. Pista las guardará cifradas en tu cuenta.</p>
-     <label>ID de cliente (Client ID)<input id=clientId required maxlength=256 autocapitalize=none spellcheck=false autocomplete=off></label>
+     <label>ID de cliente (Client ID)<input id=clientId required maxlength=256 autocapitalize=none spellcheck=false autocomplete=off aria-describedby=clientIdHelp></label>
+     <small id=clientIdHelp></small>
      <label>Secreto de cliente (Client Secret)<input id=clientSecret type=password required maxlength=512 autocomplete=new-password></label>
     </div>
     <p id=connectionError role=alert></p>
     <button class=on id=saveKeys>Guardar y vincular</button>
     <button class=secondary type=button id=removeKeys hidden>Eliminar claves guardadas</button>
+    </details>
     <button class=secondary type=button id=cancelKeys>Cancelar</button>
    </form>
   </div>
