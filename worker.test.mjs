@@ -179,3 +179,40 @@ test('Garmin OAuth, permission, scheduling, confirmation and deduplication witho
  assert.equal((await call('send',data)).status,401)
  db.close()
 })
+
+test('diagnostics only report readiness, verify D1 and require no provider login',async()=>{
+ const env={SESSION_SECRET:'x'.repeat(32),GARMIN_CLIENT_ID:'mock-client',GARMIN_CLIENT_SECRET:'secret-value'}
+ const check=()=>worker.fetch(new Request('https://worker.example/api/status?check=1'),env)
+ const first=await check()
+ assert.equal(await first.text(),'demo')
+ assert.equal(first.headers.get('X-Pista-Providers'),'')
+ env.DB={prepare:sql=>({first:()=>({ok:sql==='SELECT 1 AS ok'?1:0})})}
+ const ready=await check()
+ assert.equal(ready.headers.get('X-Pista-DB'),'ok')
+ assert.equal(ready.headers.get('X-Pista-Providers'),'garmin')
+ assert.doesNotMatch(JSON.stringify([...ready.headers]),/mock-client|secret-value/)
+ env.DB={prepare(){throw Error('private-error')}}
+ const broken=await check()
+ assert.equal(broken.headers.get('X-Pista-DB'),'error')
+ assert.doesNotMatch(await broken.text(),/private-error/)
+})
+test('signing out only clears the current browser, an outdated tab cannot sign another athlete out',async t=>{
+ const base='https://pista.example',env={INTERVALS_CLIENT_ID:'id',INTERVALS_CLIENT_SECRET:'secret',SESSION_SECRET:'x'.repeat(32)}
+ const request=(path,cookie='',sid='')=>worker.fetch(new Request(base+'/api/'+path,{method:path==='signout'?'POST':'GET',headers:{Cookie:cookie,'Content-Type':'application/json',Origin:base,'X-Pista-Session':sid}}),env)
+ const network=t.mock.method(globalThis,'fetch',async()=>Response.json({athlete:{id:'a'},scope:'CALENDAR:WRITE',access_token:'abc'}))
+ const login=await request('login')
+ const state=new URL(login.headers.get('location')).searchParams.get('state')
+ const auth=await request('callback?code=xyz&state='+state,login.headers.getSetCookie()[0].split(';')[0])
+ const cookie=auth.headers.getSetCookie().at(-1).split(';')[0]
+ const status=await request('status',cookie)
+ assert.equal(status.headers.get('X-Pista-Provider'),'intervals')
+ assert.equal((await request('login',cookie)).headers.get('Location'),'/?auth=active')
+ const stale=await request('signout',cookie,'expired-tab')
+ assert.equal(stale.status,409);assert.equal(stale.headers.get('X-Pista-Stale'),'1')
+ assert.equal(stale.headers.getSetCookie().length,0)
+ const signout=await request('signout',cookie,status.headers.get('X-Pista-Session'))
+ assert.equal(signout.status,200)
+ assert.equal(signout.headers.getSetCookie().length,2)
+ for(const value of signout.headers.getSetCookie())assert.match(value,/Max-Age=0/)
+ assert.equal(network.mock.callCount(),1)
+})

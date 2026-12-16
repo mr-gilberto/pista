@@ -3,7 +3,7 @@ const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const vm=require('node:vm')
 const source=require('node:fs').readFileSync(__dirname+'/public/app.js','utf8')
-function editor(){
+function editor(runtime={}){
  const nodes={}
  function element(){
   return {
@@ -28,7 +28,7 @@ function editor(){
  const get=id=>nodes[id]??=nodes.rails?.children.find(x=>x.id===id)??Object.assign(element(),{id})
  const document={getElementById:get,createElement:element,createTextNode:String,querySelectorAll:()=>[]}
  const context=vm.createContext({document,location:{protocol:'file:'},localStorage:{},URLSearchParams,
-  innerHeight:800,requestAnimationFrame:()=>1,cancelAnimationFrame(){}})
+  innerHeight:800,requestAnimationFrame:()=>1,cancelAnimationFrame(){},...runtime})
  vm.runInContext(source,context)
  const read=expr=>vm.runInContext(expr,context)
  const row=(i,j)=>get('blockRows').children[i].children[j]
@@ -153,8 +153,9 @@ test('insert mixed block with separate transition and internal rest, cancel with
 test('connection choices show setup in preview and correct provider in production',()=>{
  const {get,read}=editor()
  get('status').onclick()
- assert.match(get('linkGarmin').textContent,/configuración/)
- assert.match(get('linkIntervals').textContent,/configuración/)
+ assert.equal(get('linkGarmin').hidden,true)
+ assert.equal(get('linkIntervals').hidden,true)
+ assert.equal(get('adminLink').hidden,false)
  read("hasWorker=online=true;available=['garmin','intervals'];openLogin()")
  assert.equal(get('linkGarmin').textContent,'Vincular Garmin')
  assert.equal(get('linkIntervals').textContent,'Vincular Intervals.icu')
@@ -205,4 +206,59 @@ test('middle insertion keeps the previous outgoing transition; starting from scr
  get('undo').onclick()
  assert.equal(read('blocks.length'),3)
  assert.equal(block(0).gap,150)
+})
+test('settings and account share a tab without changing the workout',()=>{
+ const {get,read,row}=editor()
+ drag(row(1,2),30)
+ const draft=JSON.stringify(read('snapshot()'))
+ get('status').onclick()
+ assert.equal(get('planner').hidden,true)
+ assert.equal(get('setup').hidden,true)
+ get('adminLink').onclick()
+ assert.equal(get('setup').hidden,false)
+ get('closeLogin').onclick()
+ assert.equal(get('planner').hidden,false)
+ assert.equal(JSON.stringify(read('snapshot()')),draft)
+})
+test('a session change clears private workouts, receipts, history and favorites',()=>{
+ const {get,read,row}=editor()
+ drag(row(1,2),30)
+ read("connected=true;sessionId='previous';provider='garmin';fav=[snapshot()];$('receipt').textContent='Private';clearPersonal();state(false)")
+ assert.equal(read('fav.length'),0)
+ assert.equal(get('receipt').textContent,'')
+ assert.equal(get('undo').disabled,true)
+ assert.equal(read('snapshot().blocks[1].w'),1600)
+ assert.equal(read('sessionId'),'')
+})
+test('production opens account settings only on demand, redirects in place and restores the draft after OAuth',async()=>{
+ const store=new Map(),paths=[]
+ const sessionStorage={setItem:(k,v)=>store.set(k,v),getItem:k=>store.get(k),removeItem:k=>store.delete(k)}
+ const location={protocol:'https:',hostname:'example.org',origin:'https://example.org',pathname:'/',hash:'',search:'',assign:url=>paths.push(url)}
+ const history={pushState(){},replaceState(){}}
+ let sid=''
+ const fetch=async path=>{
+  assert.equal(path,'/api/status')
+  return new Response(sid?'ok':'off',{headers:{'X-Pista-Providers':'intervals','X-Pista-Session':sid,'X-Pista-Provider':sid?'intervals':'','X-Pista-Config':'session,intervals'}})
+ }
+ const runtime={sessionStorage,location,history,fetch}
+ const start=editor(runtime)
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(start.get('planner').hidden,false)
+ drag(start.row(0,1),36)
+ start.get('status').onclick()
+ assert.equal(start.get('adminLink').hidden,true)
+ start.get('linkIntervals').onclick()
+ assert.deepEqual(paths,['/api/login'])
+ sid='connected-on-return';location.search='?auth=ok'
+ const back=editor(runtime)
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(back.get('planner').hidden,false)
+ assert.equal(back.read('snapshot().blocks[0].n'),4)
+ assert.match(back.get('send').textContent,/Programar en Intervals/)
+ assert.equal(store.has('draft'),false)
+ sid='different-account'
+ await back.read('checkSession(true)')
+ assert.equal(back.read('snapshot().blocks[0].n'),2)
+ assert.equal(back.get('undo').disabled,true)
+ assert.equal(paths.length,1)
 })

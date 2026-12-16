@@ -175,8 +175,27 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #12
 #builder input[type=number]{appearance:textfield}
 #builder #buildPreview{font-variant-numeric:tabular-nums}
 @media(max-width:760px){#dock{max-height:35dvh;overflow:auto}#builder .counter button{padding:6px}#filterName{font-size:11px}}
+#auth{width:min(100%,600px);max-width:100%;max-height:none;overflow:visible;margin:0 auto;padding:18px 16px calc(28px + env(safe-area-inset-bottom))}
+#auth .accountHead{margin-bottom:25px}
+#auth h1{font-size:clamp(25px,5vw,32px);letter-spacing:-1px}
+#auth h1:focus{outline:none}
+#auth h2{font-size:18px}
+#auth .provider{padding:18px;background:white;margin:14px 0}
+#auth .provider small{margin:0;background:#e9efe8;color:#335340;border-radius:9px;padding:6px 9px;font-size:12px;font-weight:600}
+#auth .provider button,#auth #manageAccount button,#backAccount{min-height:48px;width:100%;font-weight:600}
+#auth details{margin:8px 0 0}#auth summary{padding:12px 0;line-height:1.5;color:#275441}
+#auth a{font-weight:600}#auth #adminLink{background:none;border:0;text-decoration:underline;color:#416153;font-size:13px}
+#auth #logout{color:#8b2716}
+#auth p{line-height:1.6;color:#334b40}
+#auth #accountHint{background:#e1f3cf;padding:12px;border-radius:10px;font-size:14px}
+#auth .checks{margin-bottom:10px}
+#auth .checks div{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #dce6dc;padding:12px 0;font-size:14px}
+#auth .checks b{color:#236244}#auth .checks .missing{color:#8e3f16}
+#setup #gCallback,#setup #iCallback{display:block;padding:12px;user-select:all}
+#setup code{display:inline;padding:2px 4px}
+body:has(#auth:not([hidden])){padding-bottom:0}
 </style>
-<main><header><strong><i>///</i> PISTA</strong><button id=status>Conexiones</button></header>
+<main id=planner><header><strong><i>///</i> PISTA</strong><button id=status>Conexiones</button></header>
 <div class="row dateLine"><h1>Programar para</h1><b id=date></b></div><div class=days id=days role=group aria-label="Fecha de la sesión"></div>
 <div class=layout><section><details id=library><summary>Explorar plantillas <span id=filterName></span></summary><nav id=tabs aria-label="Distancia objetivo"></nav><nav id=types aria-label="Tipo de sesión"><button id=mixed>Bloques mixtos</button><button id=uniform>Series iguales</button></nav><div id=list></div><button id=more hidden></button><button id=manual>＋ Empezar desde cero</button><p><label style="cursor:pointer;text-decoration:underline">Importar entreno de Pista<input id=importer class=fileInput type=file accept=".json"></label></p></details></section>
 <article><div class="row sessionHead"><h2 id=planTitle>Tu sesión</h2><button id=undo disabled>↶ Deshacer</button><button id=star aria-label="Guardar sesión en favoritos">☆</button></div><div class="row bookends"><label>Calentar · min<input id=warmUp class=time readonly></label><label class=toggle><input type=checkbox id=loose> Aflojar</label><label><input aria-label="Aflojar en minutos" id=coolDown class=time readonly></label></div>
@@ -209,21 +228,57 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #12
  <div id=positionOptions><small>Ubicación</small><div id=where class=chips></div></div>
  <div id=transitionOptions><small id=beforeBlock></small><div id=gapChoices class=chips></div><p id=afterGap></p></div><p id=builderError role=alert></p><button class=cta id=insertBlock>Añadir</button>
 </dialog>
-<dialog id=auth aria-labelledby=connectionsTitle>
- <div class=row><h2 id=connectionsTitle>Conexiones</h2><button id=closeLogin aria-label="Cerrar conexiones">✕</button></div>
- <p id=info></p>
- <div class=provider><b>Garmin Connect · Directo</b><p>Programa en tu calendario de Garmin sin pasar por Intervals.icu.</p><button id=linkGarmin></button><small id=garminState></small></div>
- <div class=provider><b>Vía Intervals.icu</b><p>En <a href="https://intervals.icu/settings" target="_blank" rel="noopener noreferrer">Ajustes de Intervals.icu ↗</a>, conecta Garmin y activa <b>Upload planned workouts</b> para carrera. Después autoriza a Pista.</p><button id=linkIntervals></button><small id=intervalsState></small></div>
- <button id=logout>Desconectar cuenta</button><p role=status id=linkMessage></p>
- <details id=setup><summary>Configurar Pista en Cloudflare</summary>
- <p>Solo para quien administra Pista. Usa la URL estable de producción. En Workers & Pages → pista → Settings → Variables and Secrets guarda los secretos. Nunca los pegues en el chat ni en GitHub.</p>
- <p id=serverState></p>
- <b>Ambos destinos</b><p>Define SESSION_SECRET con 32 bytes aleatorios en hexadecimal. Vincula D1 como DB para favoritos y envíos directos.</p>
- <a href="https://developer.garmin.com/gc-developer-program/overview/" target="_blank" rel="noopener noreferrer">Solicitar Training API a Garmin ↗</a>
- <p>Activa Workout Import. Guarda GARMIN_CLIENT_ID y GARMIN_CLIENT_SECRET. Registra este retorno OAuth.</p><code id=gCallback></code>
- <p><a href="https://intervals.icu/oauth/apply" target="_blank" rel="noopener noreferrer">Registrar Pista en Intervals.icu ↗</a></p>
- <p>Solicita CALENDAR:WRITE y PKCE. Guarda INTERVALS_CLIENT_ID e INTERVALS_CLIENT_SECRET tras la aprobación. Registra este retorno OAuth.</p><code id=iCallback></code>
- <p>Despliega el Worker y vuelve a abrir Pista en producción.</p>
- </details>
-</dialog>
+<section id=auth hidden aria-labelledby=connectionsTitle>
+ <div class="row accountHead"><button id=closeLogin>‹ Volver al entreno</button><strong><i>///</i> PISTA</strong></div>
+ <div id=accountView>
+  <h1 id=connectionsTitle tabindex=-1>Conexiones</h1>
+  <p id=info></p><button id=retryAccount hidden>Reintentar conexión</button>
+  <div id=accountHint hidden></div>
+  <div class=provider id=garminCard>
+   <div class=row><h2>Garmin Connect</h2><small id=garminState></small></div>
+   <p>Envía al calendario de Garmin directamente. Autoriza el permiso para recibir entrenamientos.</p>
+   <button id=linkGarmin>Vincular Garmin</button>
+  </div>
+  <div class=provider id=intervalsCard>
+   <div class=row><h2>Intervals.icu</h2><small id=intervalsState></small></div>
+   <p>Programa en Intervals.icu y sincroniza con Garmin.</p>
+   <button id=linkIntervals>Vincular Intervals.icu</button>
+   <details id=bridgeSteps><summary>Cómo activar el envío al reloj</summary>
+    <p>En <a id=intervalsSettings href="https://intervals.icu/settings" rel=noreferrer>Ajustes de Intervals.icu</a>, conecta Garmin y activa <b>Upload planned workouts</b> para carrera. Vuelve con Atrás. Si ya lo activaste, no hace falta repetirlo.</p>
+    <p>La autorización de Pista confirma el acceso a Intervals.icu. Solo Garmin puede confirmar la llegada al reloj.</p>
+   </details>
+  </div>
+  <div id=manageAccount hidden>
+   <button class=on id=returnEditor>Volver al entreno</button>
+   <p>Si compartes dispositivo, cierra la sesión de Pista y la del proveedor antes de entregarlo. Cada cuenta tiene sus propios favoritos.</p>
+   <button id=signout>Cerrar sesión en Pista</button>
+   <details><summary>Desvincular proveedor</summary>
+   <p>Revoca el permiso de Pista en el proveedor. Podría afectar a otros dispositivos. Tus favoritos se conservan.</p>
+   <button id=logout>Desvincular cuenta</button></details>
+  </div>
+  <p role=status id=linkMessage></p>
+  <button id=adminLink>Configuración para el administrador →</button>
+ </div>
+ <div id=setup hidden>
+  <h1 id=setupTitle tabindex=-1>Configuración de Pista</h1>
+  <p>Solo para quien administra el sitio. Cada proveedor se configura una vez para todos los corredores.</p>
+  <div class=provider>
+   <h2>Estado del servidor</h2><p id=serverState></p>
+   <div class=checks id=checklist></div>
+   <button id=recheck>Comprobar de nuevo</button>
+  </div>
+  <div class=provider><h2>1 · Cloudflare</h2>
+   <p>En <a href="https://dash.cloudflare.com/" rel=noreferrer>Cloudflare</a>, abre Workers & Pages → pista → Settings → Variables and Secrets. Añade los secretos al Worker de producción. Nunca los pegues en el chat ni en GitHub.</p>
+   <p>Define <code>SESSION_SECRET</code> con 32 bytes aleatorios en hexadecimal. En Bindings vincula la base D1 <b>pista-favoritos</b> como <code>DB</code> para los favoritos y el envío directo.</p>
+  </div>
+  <div class=provider><h2>2 · Habilita uno o ambos destinos</h2>
+   <a href="https://developer.garmin.com/gc-developer-program/overview/" rel=noreferrer>Solicitar Training API a Garmin</a>
+   <p>Activa Workout Import. Guarda GARMIN_CLIENT_ID y GARMIN_CLIENT_SECRET. Registra este retorno OAuth.</p><code id=gCallback></code>
+   <p><a href="https://intervals.icu/oauth/apply" rel=noreferrer>Registrar Pista en Intervals.icu</a></p>
+   <p>Solicita CALENDAR:WRITE con PKCE. Guarda INTERVALS_CLIENT_ID e INTERVALS_CLIENT_SECRET tras la aprobación. Registra este retorno OAuth.</p><code id=iCallback></code>
+  </div>
+  <p>Despliega el Worker y prueba con una cuenta real. Detectar variables no confirma que el proveedor haya aprobado el acceso.</p>
+  <button class=on id=backAccount>Ver conexiones</button>
+ </div>
+</section>
 <script src="/app.js"></script></html>

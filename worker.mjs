@@ -87,6 +87,12 @@ export default {async fetch(req,env){
  const session=secure?await read('pista'):{}
  const current=session.provider||'intervals'
  if(path==='/api/status'){
+  if(url.searchParams.get('check')==='1'&&env.DB){
+   try{
+    const result=await env.DB.prepare('SELECT 1 AS ok').first()
+    headers.set('X-Pista-DB',result?.ok===1?'ok':'error')
+   }catch{headers.set('X-Pista-DB','error')}
+  }
   headers.set('X-Pista-Providers',available.join(','))
   headers.set('X-Pista-Config',[secure?'session':'',env.DB?'db':'',...Object.keys(routes).filter(k=>routes[k].id&&routes[k].secret)].filter(Boolean).join(','))
   if(session.token&&session.sid&&available.includes(current)){
@@ -98,6 +104,7 @@ export default {async fetch(req,env){
  }
  if(path==='/api/login'||path==='/api/garmin/login'||path===cfg.callback){
   if(!available.includes(provider)||req.method!=='GET')return reply('Conexión sin configurar en el Worker.',503)
+  if(session.token&&session.sid&&available.includes(current))return redirect('/?auth=active')
   const redirect_uri=url.origin+cfg.callback
   if(path.endsWith('/login')){
    const state=random(),verifier=random()
@@ -136,11 +143,18 @@ export default {async fetch(req,env){
  if(req.method!=='POST'||req.headers.get('Origin')!==url.origin||req.headers.get('Content-Type')!=='application/json')return reply('Solicitud inválida',403)
 
  if(!session.token||!session.sid||!session.owner)return reply('Vuelve a vincular tu cuenta en Conexiones.',401)
- if(req.headers.get('X-Pista-Session')!==session.sid)return reply('Cambió la cuenta. Recarga antes de continuar.',409)
+ if(req.headers.get('X-Pista-Session')!==session.sid){
+  headers.set('X-Pista-Stale','1')
+  return reply('Cambió la cuenta. Recarga antes de continuar.',409)
+ }
+ if(path==='/api/signout'){
+  cookie('pista','',0);cookie('flow','',0)
+  return reply('ok')
+ }
  if(path==='/api/logout'){
   const res=await fetch(routes[current].revoke,{method:'DELETE',redirect:'error',headers:{Authorization:'Bearer '+session.token}})
   if(!res.ok&&![401,404].includes(res.status))return reply('No se pudo revocar la conexión.',502)
-  cookie('pista','',0);return reply('ok')
+  cookie('pista','',0);cookie('flow','',0);return reply('ok')
  }
  if(!available.includes(current))return reply('Conexión desactivada.',503)
  if(path==='/api/favorites'){

@@ -27,7 +27,7 @@ Validación pendiente con permisos reales. Probar un bloque corto, una sesión m
 
 ## Comportamiento y límites
 
-En modo de prueba los favoritos se guardan en el navegador. Con OAuth se guardan en D1 por cuenta, hasta 100 por corredor. El borrador se conserva en la pestaña al vincular la cuenta. Una cookie cifrada HttpOnly contiene la autorización durante un máximo de 30 días. Desconectar borra la cookie. Para revocar el acceso elimina la autorización en Intervals.icu. La tabla de favoritos contiene un identificador derivado del atleta, la referencia y el entrenamiento guardado. No habilites registro de cookies, códigos OAuth ni cuerpos de peticiones.
+En modo de prueba los favoritos se guardan en el navegador. Con OAuth se guardan en D1 por cuenta, hasta 100 por corredor. El borrador se conserva en la pestaña al vincular la cuenta. Una cookie cifrada HttpOnly contiene la autorización durante un máximo de 30 días. Cerrar sesión en Pista borra las cookies del navegador. Desvincular solicita también la revocación al proveedor. La tabla de favoritos contiene un identificador derivado del atleta, la referencia y el entrenamiento guardado. No habilites registro de cookies, códigos OAuth ni cuerpos de peticiones.
 
 La fecha usa la zona del navegador. La operación upsert reutiliza una referencia por contenido y día. Cambiar una sesión ya enviada crea otra. Gestiona las anteriores desde el calendario de Intervals.icu. La duración estimada usa el centro del rango de ritmo. Los pasos LAP llevan una estimación de un minuto para el calendario y avance manual. El envío exitoso confirma la respuesta de Intervals.icu. El reloj depende de la integración Garmin y la sincronización. No se ha probado con credenciales reales.
 
@@ -53,6 +53,14 @@ https://github.com/garmin/fit-java-sdk/blob/main/src/main/java/com/garmin/fit/ex
 Usa Añadir bloque para escoger unidad, repeticiones, recuperación, posición y pausa de transición. Selecciona una fila para cambiar solo ese bloque. El botón Después controla la transición y permite 0:00. Las pausas internas se calculan entre repeticiones. Aflojar agrega un único tramo al final. El gráfico y los gestos de los segmentos corresponden al bloque seleccionado. Se admiten hasta 12 bloques en el editor. La conversión a pasos y los límites del dispositivo pueden afectar a sesiones extensas.
 
 Las plantillas son ejemplos adaptables. Las referencias de formatos incluyen https://www.halhigdon.com/training-programs/10k-training/advanced-10k/ y https://workouts.tredict.com/en/running/pyramid/ . La descendente inicial termina con dos repeticiones de 1.200 m.
+
+## Acceso de los corredores
+
+Comparte la dirección estable del Worker sin parámetros. El editor recuerda la sesión del navegador y solo abre la selección de cuenta al pedir una conexión. La ruta `/#conexiones` sirve para gestionar la cuenta. En Intervals.icu cada corredor debe habilitar la sincronización con Garmin una vez. No se genera una cuenta adicional de Pista. Los favoritos pertenecen a la identidad de cada proveedor. Cambiar de proveedor no migra favoritos.
+
+En un dispositivo compartido cierra sesión en Pista y en el proveedor. Al cambiar de sesión, el editor descarta borradores y el historial de cambios anterior. Cerrar sesión solo elimina la autorización almacenada en este navegador. Desvincular revoca también el permiso del proveedor. Cada perfil de navegador admite una sesión a la vez.
+
+La página de diagnóstico `/#configuracion` es una guía de solo lectura, sin campos para introducir secretos. Comprueba la presencia de variables en el Worker y ejecuta una consulta de lectura en D1. Esto no verifica permisos remotos. Las variables se definen en Cloudflare. Usa el mismo dominio para los retornos OAuth y la aplicación.
 
 ## Puesta en marcha multiusuario
 
