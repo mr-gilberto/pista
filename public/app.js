@@ -12,19 +12,23 @@ const name=p=>p.n+' × '+val(p.w,p.u), key=p=>JSON.stringify(p)
 const day=new Date(), dates=Array.from({length:7},(_,i)=>new Date(day.getFullYear(),day.getMonth(),day.getDate()+i,12)), fmt=(d,o)=>d.toLocaleDateString('es-MX',o),iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
 function calendar(){
 $('days').replaceChildren()
-dates.forEach((d,i)=>{let b=document.createElement('button');b.innerHTML=(i?fmt(d,{weekday:'short'}):'Hoy')+'<b>'+d.getDate()+'</b>';b.className=i===selected?'on':'';b.onclick=()=>{selected=i;calendar();refresh()};$('days').append(b)})
-$('date').textContent=fmt(dates[selected],{month:'long',year:'numeric'})
+dates.forEach((d,i)=>{let b=document.createElement('button');b.innerHTML=(i?fmt(d,{weekday:'short'}):'Hoy')+'<b>'+d.getDate()+'</b>';b.className=i===selected?'on':''
+ b.setAttribute('aria-label',fmt(d,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))
+ b.setAttribute('aria-pressed',String(i===selected));b.onclick=()=>{selected=i;calendar();refresh()};$('days').append(b)})
+$('date').textContent=fmt(dates[selected],{weekday:'short',day:'numeric',month:'long'})
 }
 let mixed=true,expanded=false,chosenTemplate=0
 function chooseType(value){
- mixed=value;expanded=false;chosenTemplate=0;list();load(options()[0])
+ mixed=value;expanded=false;chosenTemplate=0;list();refresh()
 }
 $('mixed').onclick=()=>chooseType(true)
 $('uniform').onclick=()=>chooseType(false)
 $('more').onclick=()=>{expanded=!expanded;list();refresh()}
 function options(){return tab===4?fav:mixed?extras[tab]:presets[tab].map(([n,u,w,a])=>({n,u,w,r:'s',a,t:400,h:10,c:5,kind:'recovery',z:0}))}
 function list(){
-$('tabs').replaceChildren();races.forEach((x,i)=>{let b=document.createElement('button');b.textContent=x;b.className=tab===i?'on':'';b.onclick=()=>{tab=i;expanded=false;chosenTemplate=0;list();if(options().length)load(options()[0]);else refresh()};$('tabs').append(b)})
+ $('filterName').textContent=races[tab]+(tab===4?'':mixed?' · Mixtos':' · Iguales')
+
+$('tabs').replaceChildren();races.forEach((x,i)=>{let b=document.createElement('button');b.textContent=x;b.className=tab===i?'on':'';b.setAttribute('aria-pressed',String(tab===i));b.onclick=()=>{tab=i;expanded=false;chosenTemplate=0;list();refresh()};$('tabs').append(b)})
 $('list').replaceChildren();$('list').scrollLeft=0
 if(!options().length)$('list').textContent='Pulsa ☆ en tu serie para guardarla aquí.'
 const combos=mixed&&tab!==4
@@ -39,9 +43,34 @@ $('more').textContent=expanded?'Mostrar menos':'Ver los '+options().length+' ent
 options().forEach((p,i)=>{let b=document.createElement('button');b.className='pick';b.hidden=combos&&!expanded&&i!==0&&i!==(chosenTemplate||1);b.dataset.k=templateKey(p);b.innerHTML='<span class=spark>'+'<i></i>'.repeat(Math.min(15,(p.n||p.blocks.length)*2-1))+'</span><span><b></b><small></small></span><span>›</span>';b.querySelector('b').textContent=name(p);b.querySelector('small').textContent=p.r==='x'||p.n===1?'Sin pausa':val(p.a,p.r)+(p.kind==='rest'?' de descanso':' de trote');if(p.pace)b.querySelector('small').textContent+=' · '+clock(p.pace)+'/km';if(p.blocks){b.querySelector('b').textContent=p.label||p.blocks.length+' bloques';b.querySelector('small').textContent=p.blocks.map(compact).join(' · ')}b.onclick=()=>{
  if(combos){chosenTemplate=i;expanded=false;list()}
  load(p)
- if(combos&&i>=2)$('blockRows').scrollIntoView({block:'center'})
+ showSession()
 };$('list').append(b)})}
+function showSession(){
+ if(typeof matchMedia==='function'&&matchMedia('(max-width:760px)').matches){
+  $('library').open=false
+  $('planTitle').scrollIntoView({block:'nearest'})
+ }
+}
 let mode='free',connected=false
+let checkpoints=[],latest=null
+function remember(){
+ if(busy||$('send').disabled)return
+ const series=snapshot(),fingerprint=templateKey(series)
+ if(latest&&fingerprint!==latest.fingerprint){
+  checkpoints.push(latest)
+  if(checkpoints.length>25)checkpoints.shift()
+ }
+ latest={fingerprint,series:key(series),active}
+ $('undo').disabled=!checkpoints.length
+}
+$('undo').onclick=()=>{
+ if(busy||!checkpoints.length)return
+ const previous=checkpoints.pop()
+ latest=null
+ load(JSON.parse(previous.series),previous.active)
+ $('blockRows').children[active].scrollIntoView({block:'nearest'})
+ $('msg').textContent='Cambio deshecho. La fecha se conserva.'
+}
 function loadOne(p){order=Array.isArray(p.order)?p.order.slice():[];$('last').checked=p.last===true;mode=p.pace?'speed':p.z?'heart':'free';$('pace').value=p.pace||300;$('margin').value=p.margin||10
 for(let k of ['n','u','w','r','a','t','h','c','kind','z'])$(k).value=((k==='w'&&p.u==='s')||(k==='a'&&p.r==='s'))?clock(p[k]):p[k];$('z').value=p.z||3;refresh()}
 function get(){let p={};for(let k of ['n','u','w','r','a','t','h','c','kind','z'])p[k]=['u','r','kind'].includes(k)?$(k).value:Number($(k).value)
@@ -81,17 +110,25 @@ $('quickset').replaceChildren()
 let values=p.u==='m'?[200,400,800,1000,1600]:p.u==='s'?[30,60,120,180,300]:p.u==='v'?[1,2,3,4,5]:[]
 for(let x of values){let btn=document.createElement('button');btn.type='button';btn.className=x===p.w?'on':'';btn.textContent=p.u==='v'?x+' v':val(x,p.u);btn.onclick=()=>{$('w').value=p.u==='s'?clock(x):x;refresh()};$('quickset').append(btn)}
 $('star').textContent=fav.some(f=>key(f)===key(p))?'★':'☆';$('star').disabled=!ok
-document.querySelectorAll('.pick').forEach(b=>b.classList.toggle('on',b.dataset.k===templateKey(snapshot())))
-$('send').disabled=!ok||busy;$('send').textContent=(busy?'Programando…':connected?(provider==='garmin'?'Enviar a Garmin':'Programar vía Intervals.icu'):'Elegir destino')+' · '+fmt(dates[selected],{day:'numeric',month:'short'})
+const signature=templateKey(snapshot())
+document.querySelectorAll('.pick').forEach(b=>{
+ const current=b.dataset.k===signature
+ b.classList.toggle('on',current);b.setAttribute('aria-pressed',String(current))
+})
+$('send').disabled=!ok||busy
+$('send').textContent=busy?'Programando…':connected?(provider==='garmin'?'Programar en Garmin':'Programar en Intervals.icu')+' · '+fmt(dates[selected],{day:'numeric',month:'short'}):online?'Vincular cuenta':hasWorker?'Configurar conexiones':'Ver conexiones · Vista previa'
+$('undo').disabled=busy||!checkpoints.length
 paint()
+remember()
 }
 $('editor').oninput=e=>{if(e.target.id==='rep')$('n').value=$('rep').value;if(e.target.id==='u')$('w').value=({m:400,v:1,s:'2:00',l:0})[$('u').value];if(e.target.id==='r')$('a').value=$('r').value==='s'?'1:00':200;refresh()}
 $('minus').onclick=()=>{$('n').stepDown();refresh()};$('plus').onclick=()=>{$('n').stepUp();refresh()}
-$('manual').onclick=()=>{load({n:1,u:'m',w:400,r:'s',a:60,t:400,h:0,c:0,kind:'recovery',z:0});$('n').focus()}
+$('manual').onclick=()=>openBuilder(-2)
 $('star').onclick=()=>{let p=snapshot();if(connected&&!config.includes('db')){$('msg').textContent='Activa D1 para guardar favoritos.';return}if(connected)return syncFavorites(fav.some(x=>key(x)===key(p))?'remove':'add',p);fav=fav.some(x=>key(x)===key(p))?fav.filter(x=>key(x)!==key(p)):[p,...fav];list();refresh();try{localStorage.pista=JSON.stringify(fav)}catch{$('msg').textContent='Favoritos disponibles solo en esta pestaña.'}}
-$('editor').onsubmit=async e=>{e.preventDefault();if(busy)return;if(!connected){openLogin();return}let payload={provider,date:iso(dates[selected]),series:snapshot(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone}
+$('editor').onkeydown=e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&!e.target.readOnly)e.preventDefault()}
+$('editor').onsubmit=async e=>{e.preventDefault();if(busy||$('send').disabled)return;if(!connected){openLogin();return}let payload={provider,date:iso(dates[selected]),series:snapshot(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone}
 busy=true;refresh();$('msg').textContent='Programando…'
-try{let res=await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sessionId},body:JSON.stringify(payload)});if(res.status===401)state(false);$('msg').textContent=payload.date+' · '+await res.text()}catch{$('msg').textContent='Conexión interrumpida. Revisa el calendario de destino antes de repetir.'}finally{busy=false;let note=$('msg').textContent;refresh();$('msg').textContent=note}}
+try{let res=await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sessionId},body:JSON.stringify(payload)});if(res.status===401)state(false);$('msg').textContent=payload.date+' · '+await res.text()}catch{$('msg').textContent='Conexión interrumpida. Revisa el calendario de destino antes de repetir.'}finally{busy=false;let note=$('msg').textContent;refresh();$('receipt').textContent=note}}
 for(let m of ['free','speed','heart'])$(m).onclick=()=>{mode=m;refresh()}
 for(let [id,delta] of [['faster',-5],['slower',5]])$(id).onclick=()=>{$('pace').value=+$('pace').value+delta;refresh()}
 let editing
@@ -119,6 +156,12 @@ $('cancel').onclick=()=>$('timer').close()
 $('apply').onclick=()=>{
  const picked=id=>Math.min($(id).children.length-1,Math.max(0,Math.round($(id).scrollTop/48)))
  let min=picked('mins'),v=min*60+picked('secs')
+ if(editing==='draftWork'||editing==='draftRest'){
+  if(!v){$('what').textContent='Elige al menos un segundo';return}
+  if(editing==='draftWork')draftBlock.w=v
+  else{draftBlock.r='s';draftBlock.a=v}
+  $('timer').close();drawBuilder();return
+ }
  if(editing==='gap'){blocks[gapIndex].gap=v;$('timer').close();refresh();return}
  if(editing==='warm'||editing==='cool'){if(min>180)return;$('timer').close();edges(editing==='warm'?min:warm,editing==='cool'?min:cool);return}
  if(editing==='pace'&&(v<90||v>1200)){$('what').textContent='Elige entre 1:30 y 20:00 min/km';return}
@@ -129,7 +172,7 @@ $('apply').onclick=()=>{
 let provider='',available=[],config=[],hasWorker=false
 function state(ok){
  connected=ok
- if(!ok){sessionId='';provider=''}
+ if(!ok){sessionId='';provider='';$('receipt').textContent=''}
  $('status').textContent=ok?'Conexiones · '+(provider==='garmin'?'Garmin':'Intervals'):'Conexiones'
  fav=[]
  if(!ok)try{const items=JSON.parse(localStorage.pista||'[]');if(Array.isArray(items))fav=items}catch{}
@@ -175,7 +218,7 @@ $('logout').onclick=async()=>{
  $('logout').disabled=true
  try{
   const res=await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sessionId},body:'{}'})
-  if(res.ok||res.status===401){tab=0;state(false);openLogin()}
+  if(res.ok||res.status===401){tab=0;latest=null;checkpoints=[];state(false);openLogin()}
   else $('linkMessage').textContent='No se confirmó la desconexión. Recarga y revisa tu cuenta.'
  }catch{$('linkMessage').textContent='No se confirmó la desconexión.'}
  finally{$('logout').disabled=false}
@@ -187,7 +230,7 @@ async function start(){
   try{
    const draft=JSON.parse(sessionStorage.getItem('draft'));sessionStorage.removeItem('draft')
    const i=dates.findIndex(d=>iso(d)===draft.date)
-   if(i>=0){selected=i;tab=draft.tab;mixed=!!draft.series.blocks;calendar();list();load(draft.series);if(draft.active>0&&draft.active<blocks.length){active=draft.active;showBlock()}}
+   if(i>=0){selected=i;tab=draft.tab;mixed=!!draft.series.blocks;calendar();list();latest=null;checkpoints=[];load(draft.series,draft.active>0&&draft.active<(draft.series.blocks?.length||1)?draft.active:0)}
   }catch{}
   history.replaceState({},'','/')
  }
@@ -228,7 +271,7 @@ $('importer').onchange=async e=>{
   if(Array.isArray(p.blocks)){
    if(p.blocks.length<2||p.blocks.length>12||!p.blocks.every(b=>validBlock(b)&&!b.h&&!b.c&&Number.isInteger(b.gap)&&b.gap>=0&&b.gap<=59999))throw Error()
   }else if(!validBlock(p))throw Error()
-  selected=i;calendar();load(p)
+  selected=i;calendar();load(p);showSession()
  }catch{$('msg').textContent='Revisa los bloques del archivo y la fecha de los próximos siete días.'}
  finally{e.target.value=''}
 }
@@ -390,9 +433,8 @@ function snapshot(){
  if(all.length===1)return get()
  return {blocks:all.map(b=>({...b,h:0,c:0})),h:warm,c:cool}
 }
-function load(p){
-
- warm=p.h;cool=p.c;active=0
+function load(p,index=0){
+ warm=p.h;cool=p.c;active=index
  blocks=(p.blocks||[p]).map(b=>({...b,gap:b.gap??120}))
  showBlock()
 }
@@ -430,6 +472,9 @@ function paint(){
  $('blockActions').hidden=!multi
  $('addBlock').disabled=$('copyBlock').disabled=blocks.length>=12
  $('prevBlock').disabled=active===0;$('nextBlock').disabled=active===blocks.length-1
+ $('planTitle').textContent=multi?blocks.length+' bloques':'Tu sesión'
+ $('activeLabel').textContent='Bloque '+(active+1)+' seleccionado'+(blocks.length===12?' · Máximo de 12 bloques':'')
+ $('advancedTitle').textContent='Bloque '+(active+1)+' · Ritmo, pulso y segmentos'
  $('blockNumber').textContent=multi?'Editando bloque '+(active+1)+' de '+blocks.length:'Bloque de series'
  const rows=$('blockRows'),scroll=rows.scrollTop
  rows.replaceChildren()
@@ -452,53 +497,112 @@ function paint(){
  $('whole').textContent=multi?volume+' de esfuerzo'+(rests?' · '+clock(rests)+' de pausas por tiempo':'')+(pauses?' · '+pauses+' pausas adicionales':''):''
  $('whole').hidden=!multi
  if(multi)$('summary').textContent=fmt(dates[selected],{weekday:'long',day:'numeric',month:'short'})+' · '+blocks.length+' bloques · '+volume+' de esfuerzo'+(cool?' · Aflojar '+cool+' min':'')
- $('star').textContent=fav.some(f=>key(f)===key(snapshot()))?'★':'☆'
+ if(!busy&&$('send').disabled)$('summary').textContent='Revisa los valores del bloque '+(active+1)+' en los ajustes.'
+ const starred=fav.some(f=>key(f)===key(snapshot()))
+ $('star').textContent=starred?'★':'☆'
+ $('star').setAttribute('aria-pressed',String(starred))
+ $('star').setAttribute('aria-label',starred?'Quitar sesión de favoritos':'Guardar sesión en favoritos')
  $('longOption').hidden=!(multi&&active===2&&all[0].w===2000&&all[1].w===1600&&all[2].u==='m'&&[1200,12000].includes(all[2].w))
  $('longOption').textContent=all[active].w===1200?'Cambiar a 2 × 12 000 m':'Volver a 2 × 1200 m'
 }
 $('longOption').onclick=()=>{$('w').value=+$('w').value===1200?12000:1200;$('n').value=2;refresh()}
-let draftBlock,insertAfter,beforeGap
+let draftBlock,insertAfter,beforeGap,editIndex=-1
 function choices(id,items,current,choose){
  const host=$(id);host.replaceChildren()
  for(const [key,label] of items){
   const btn=document.createElement('button')
   btn.textContent=label;btn.className=current===key?'on':''
   btn.setAttribute('aria-pressed',String(key===current))
-  btn.onclick=()=>{choose(key);drawBuilder()}
+  btn.onclick=()=>{const position=Array.from(host.children).indexOf(btn);choose(key);drawBuilder();host.children[position]?.focus({preventScroll:true})}
   host.append(btn)
  }
 }
 function drawBuilder(){
  const b=draftBlock
+ $('buildTitle').textContent=editIndex===-2?'Nueva sesión':editIndex<0?'Añadir bloque':'Editar bloque '+(editIndex+1)
+ if(+$('repValue').value!==b.n)$('repValue').value=b.n
+ $('lessRep').disabled=b.n<=1;$('moreRep').disabled=b.n>=40
+ $('workValue').hidden=!['m','v'].includes(b.u)
+ if(+$('workValue').value!==b.w)$('workValue').value=b.w
+ $('workClock').hidden=b.u!=='s'
+ $('workClock').textContent=clock(b.w)+' min'
+ $('workClock').setAttribute('aria-label','Duración por serie '+clock(b.w))
+ $('builderError').textContent=''
+ $('insertBlock').disabled=false
  const measures={m:[200,400,600,800,1000,1200,1600,2000,3000],s:[30,45,60,90,120,180,300,600],v:[1,2,3,4,5,6,8]}
  choices('unitTabs',[['m','Metros'],['s','Tiempo'],['v','Vueltas'],['l','LAP']],b.u,u=>{
   if(b.u!==u){b.u=u;b.w=({m:400,s:60,v:1,l:0})[u]}
  })
- choices('repeatChoices',[[0,'−'],...[1,2,3,4,6,8].map(n=>[n,n]),[41,'+']],b.n,n=>{b.n=Math.max(1,Math.min(40,n===0?b.n-1:n===41?b.n+1:n))})
- $('measureLabel').textContent=({m:'Metros por serie',v:'Vueltas de 400 m',s:'Duración de cada serie',l:'Termina cada serie con LAP'})[b.u]
+ choices('repeatChoices',[2,3,4,5,6].map(n=>[n,n+' ×']),b.n,n=>b.n=n)
+ $('measureLabel').textContent=({m:'Metros por serie',v:'Vueltas de '+b.t+' m',s:'Duración de cada serie',l:'Termina cada serie con LAP'})[b.u]
  choices('workChoices',(measures[b.u]||[]).map(x=>[x,b.u==='s'?clock(x):x]),b.w,x=>b.w=x)
  $('restOptions').hidden=b.n===1
+ $('restLabel').textContent=b.kind==='rest'?'Descanso entre series':'Trote entre series'
+ $('restClock').textContent=b.r==='s'?clock(b.a):'Elegir tiempo'
+ $('restClock').setAttribute('aria-label','Ajustar recuperación entre series')
+ $('restChoices').hidden=['l','m'].includes(b.r)
  choices('restChoices',[0,30,60,90,120,150,180].map(x=>[x,x?clock(x):'Sin pausa']),b.r==='x'?0:b.a,x=>{
   b.r=x?'s':'x';b.a=x
  })
  const last=blocks.length-1
+ $('positionOptions').hidden=editIndex!==-1||active===last
+ $('transitionOptions').hidden=editIndex!==-1
  choices('where',active===last?[[last,'Al final']]:[[active,'Después del '+(active+1)],[last,'Al final']],insertAfter,x=>{insertAfter=x;beforeGap=blocks[x].gap})
- $('buildPreview').textContent=name(b)+(b.n>1&&b.r!=='x'?' · '+clock(b.a)+' de trote':'')
+ $('buildPreview').textContent=name(b)+(b.n>1&&b.r!=='x'?' · '+val(b.a,b.r)+(b.kind==='rest'?' de descanso':' de trote'):'')
  $('beforeBlock').textContent='Pausa antes de empezar el nuevo bloque'
  const gaps=[...new Set([0,60,90,120,150,180,blocks[insertAfter].gap])]
  choices('gapChoices',gaps.map(x=>[x,formatGap(x)]),beforeGap,x=>beforeGap=x)
- $('insertBlock').textContent='Añadir '+name(b)
+ $('afterGap').textContent=insertAfter<last?'Pausa hacia el siguiente bloque · '+formatGap(blocks[insertAfter].gap):''
+ $('insertBlock').textContent=editIndex===-2?'Crear sesión':editIndex>=0?'Guardar cambios':'Añadir '+name(b)
 }
-$('addBlock').onclick=()=>{
- if(blocks.length>=12||!keep())return
- draftBlock=block(2,400,60);insertAfter=blocks.length-1;beforeGap=blocks[insertAfter].gap
- drawBuilder();$('builder').showModal()
+function openBuilder(index=-1){
+ if((index===-1&&blocks.length>=12)||!keep())return
+ editIndex=index
+ draftBlock=index===-2?block(1,400,60):index<0?block(2,400,60):{...blocks[index]}
+ insertAfter=blocks.length-1;beforeGap=blocks[insertAfter].gap
+ drawBuilder();$('builder').showModal();$('builder').scrollTop=0
 }
+$('addBlock').onclick=()=>openBuilder()
 $('cancelBlock').onclick=()=>{draftBlock=null;$('builder').close()}
+$('lessRep').onclick=()=>{draftBlock.n=Math.max(1,draftBlock.n-1);drawBuilder()}
+$('moreRep').onclick=()=>{draftBlock.n=Math.min(40,draftBlock.n+1);drawBuilder()}
+function numericDraft(){
+ const n=+$('repValue').value,w=+$('workValue').value
+ if(!Number.isInteger(n)||n<1||n>40||(!$('workValue').hidden&&(!Number.isInteger(w)||w<1||w>100000))){
+  $('builderError').textContent='Usa de 1 a 40 repeticiones y una cantidad entera positiva.'
+  $('insertBlock').disabled=true
+  return false
+ }
+ draftBlock.n=n
+ if(!$('workValue').hidden)draftBlock.w=w
+ drawBuilder()
+ return true
+}
+$('repValue').oninput=$('workValue').oninput=numericDraft
+function draftTime(work){
+ const seconds=work?draftBlock.w:draftBlock.r==='s'?draftBlock.a:60
+ timer(work?'w':'a')
+ editing=work?'draftWork':'draftRest'
+ $('mins').scrollTop=Math.floor(seconds/60)*48;$('secs').scrollTop=seconds%60*48
+}
+$('workClock').onclick=()=>draftTime(true)
+$('restClock').onclick=()=>draftTime(false)
 $('insertBlock').onclick=()=>{
- if(!draftBlock||blocks.length>=12||busy)return
+ if(!draftBlock||(editIndex===-1&&blocks.length>=12)||busy||!numericDraft())return
  const b=draftBlock
- change(()=>{blocks[insertAfter].gap=beforeGap;active=insertAfter+1;blocks.splice(active,0,b)})
+ if(editIndex===-2){
+  draftBlock=null;$('builder').close();load(b);showSession();return
+ }
+ change(()=>{
+  if(editIndex>=0){
+   if(b.n===1||b.r==='x')delete b.last
+   if(b.order)b.order=adaptOrder(b.order,canonical(b))
+   active=editIndex;blocks[active]=b
+  }else{
+   if(insertAfter<blocks.length-1)b.gap=blocks[insertAfter].gap
+   blocks[insertAfter].gap=beforeGap;active=insertAfter+1;blocks.splice(active,0,b)
+  }
+ })
  draftBlock=null;$('builder').close()
  $('blockRows').children[active].scrollIntoView({block:'nearest'})
 }
@@ -647,6 +751,7 @@ function bindRow(row,b,i){
  handle.type='button';handle.className='grip'
  handle.innerHTML='<small>'+String(i+1).padStart(2,'0')+'</small>⠿'
  handle.setAttribute('aria-label','Seleccionar o mover bloque '+(i+1))
+ handle.setAttribute('aria-pressed',String(active===i))
  row.append(handle)
  const select=()=>{if(i!==active)change(()=>{active=i})}
  const move=j=>change(()=>{blocks=relocate(blocks,i,j);active=j})
@@ -663,6 +768,7 @@ function bindRow(row,b,i){
   btn.type='button';btn.className='field '+k
   btn.innerHTML='<small></small><b></b>'
   btn.firstChild.textContent=label
+  btn.setAttribute('aria-label','Bloque '+(i+1)+', '+(k==='gap'?'Pausa hacia el bloque '+(i+2):label)+', '+(k==='gap'?formatGap(b[k]):k==='n'?b.n:val(b[k],unit)))
   const render=x=>btn.lastChild.textContent=k==='n'?x+' ×':k==='gap'?formatGap(x):val(x,unit)
   render(b[k]);row.append(btn)
   const edit=x=>change(()=>{
@@ -671,10 +777,9 @@ function bindRow(row,b,i){
   })
   btn.onclick=()=>{
    if(k==='gap'){gapIndex=i;timerGap(b.gap);return}
-   select()
-   if(active!==i||unit==='l')return
-   if(unit==='s')timer(k)
-   else{$(k).focus();$(k).select();$(k).scrollIntoView({block:'center'})}
+   if(k==='a'&&unit==='s'){select();if(active===i)timer(k);return}
+   if(k==='a'){select();$('advanced').open=true;$('r').focus();return}
+   openBuilder(i)
   }
   if(unit==='l')return
   const step=stepFor(unit),min=k==='gap'?0:1,max=k==='n'?40:unit==='s'?59999:100000
@@ -689,7 +794,7 @@ function bindRow(row,b,i){
  field('n','Series')
  field('w',({m:'Distancia',s:'Tiempo',l:'Manual',v:'Vueltas'})[b.u],b.u)
  if(b.n>1&&b.r!=='x')field('a',b.kind==='rest'?'Descanso':'Trote',b.r)
- if(i<blocks.length-1)field('gap','Después','s')
+ if(i<blocks.length-1)field('gap','Pausa →','s')
  if(b.pace||b.z){
   const hint=document.createElement('small')
   hint.className='target';hint.textContent=b.pace?clock(b.pace)+' /km':'Zona '+b.z
@@ -737,4 +842,5 @@ function download(){
  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 
+if(typeof matchMedia==='function')$('library').open=matchMedia('(min-width:761px)').matches
 calendar();list();load(options()[0]);start()

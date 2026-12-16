@@ -1,4 +1,4 @@
-<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Series · Pista</title>
+<!doctype html><html lang=es-MX><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Series · Pista</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f5f0;color:#182522;font:15px Arial,sans-serif}main{max-width:1110px;margin:auto;padding:20px}header,.row,nav,.days,.bar{display:flex;align-items:center;gap:8px}header,.row{justify-content:space-between}header{margin-bottom:26px}strong{font-size:24px;letter-spacing:-1px;font-style:italic}strong i{color:#fa5729}button,select,input{font:inherit;color:inherit;border:1px solid #dce1dc;background:white;border-radius:11px;padding:12px;cursor:pointer}button:hover{border-color:#ff612f}button:active{transform:scale(.98)}button.on{background:#182522;color:white;border-color:#182522}small,label{font-size:13px;color:#59655e}h1{font-size:clamp(28px,4vw,42px);letter-spacing:-1.8px;margin:0}h2{font-size:19px;letter-spacing:-.6px;margin:0 0 14px}.days{margin:14px 0 22px}.days button{flex:1;padding:10px 0;line-height:1.45;background:transparent;border-color:transparent}.days b{display:block;font-size:21px}.days .on{background:#182522}.layout{display:grid;grid-template-columns: .95fr 1.15fr;gap:22px}section{min-width:0}article{background:white;border-radius:21px;padding:22px;border:1px solid #e0e4de}nav{margin:0 0 16px;flex-wrap:wrap}nav button{flex:auto;padding:10px 7px;font-weight:bold;font-size:14px}.pick{display:flex;width:100%;margin:9px 0;align-items:center;text-align:left;gap:16px;padding:17px;border-radius:16px}.pick.on{background:#fff5ee;color:#182522;border:2px solid #f96332;padding:16px}.pick b{display:block;font-size:20px;margin-bottom:5px;letter-spacing:-.6px}.pick span:last-child{margin-left:auto}.spark{display:flex;align-items:end;gap:2px;height:34px;width:63px}.spark i,.bar i{background:#ff6538;flex:1;border-radius:3px;height:100%}.spark i:nth-child(even){height:28%;background:#bdc8bf}.hero{background:#152824;color:white;padding:21px;border-radius:16px;margin:-10px -10px 18px}.hero small{color:#c0d1c7}.hero button{background:transparent;color:#e1fa91;font-size:23px;border-color:#51615b;padding:6px 11px}.bar{height:65px;align-items:end;gap:3px;margin:19px 0 13px}.bar i{background:#d4fa80}.bar .low{height:29%;background:#80978c;flex:.5}.bar .edge{height:48%;background:#afc1b7;flex:1.4}.fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}label{display:block}input,select{width:100%;min-width:0;font-size:16px;color:#152824;padding:11px 7px;margin-top:6px}input{font-weight:bold}.step{display:flex;align-items:end;gap:5px}.step button{padding:11px 15px;font-weight:bold}.step input{text-align:center;appearance:textfield}input::-webkit-inner-spin-button{appearance:none}details{margin:17px 0}summary{cursor:pointer;font-weight:bold;font-size:14px}details .fields{margin-top:12px}.cta{background:#fa592b;color:#fff;font-weight:bold;width:100%;padding:16px;border:0;font-size:16px}.cta:disabled{background:#737e78}#msg{font-size:14px;line-height:1.5;margin-top:10px}#msg:empty{display:none}#manual{background:transparent;width:100%;border-style:dashed}p{line-height:1.5}#date{font-size:14px}.muted{color:#59655e;font-size:13px} @media(max-width:760px){main{padding:14px}.layout{display:block}.days{gap:2px;margin:6px 0 15px}.days button{font-size:12px}.pick{min-width:169px;padding:12px;gap:4px}.pick.on{padding:11px}.pick b{font-size:17px}.spark{display:none}#list{display:flex;overflow:auto;gap:7px}nav{margin:0;gap:4px}nav button{font-size:13px}article{margin-top:13px;padding:18px}header{margin-bottom:16px}#manual{padding:7px}h2{margin-bottom:9px}.fields{gap:10px}.step button{padding:11px}.hero{padding:15px}.bar{height:42px;margin:13px 0}.row{flex-wrap:wrap}}
 [hidden]{display:none!important}dialog{width:min(390px,94vw);border:none;border-radius:22px;padding:22px;color:#182522}dialog::backdrop{background:#0e201eb0}dialog button{margin-top:12px}#modes{background:#edf1ed;padding:4px;border-radius:14px;margin:10px 0}#modes button{border:none;flex:1;padding:11px 3px}#paceBox{padding:14px;background:#f4f6ef;border-radius:14px;margin-bottom:14px}input[type=range]{accent-color:#1b5847;padding:0;height:32px;margin:4px 0;touch-action:pan-y}#paceRead{font-size:24px;font-weight:bold;font-variant-numeric:tabular-nums}#wheels{display:flex;align-items:center;justify-content:center;background:linear-gradient(transparent 33.33%,#e1f4c3 33.33% 66.66%,transparent 66.66%);margin:15px auto;gap:10px}.wheel{height:144px;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;padding:48px 0;scrollbar-width:none;flex:1}.wheel button{scroll-snap-align:center;display:block;width:100%;height:48px;border:0;margin:0;background:none;font:600 24px monospace}.wheel::-webkit-scrollbar{display:none}.time{background:#f2f6f3 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke='%23185442' stroke-width='1.6'%3E%3Ccircle cx='10' cy='10' r='8'/%3E%3Cpath d='M10 4V10L14 12'/%3E%3C/svg%3E") right 10px center no-repeat;padding-right:32px}#status{font-size:13px}#editor{min-width:0}#editor label{min-width:0}#goal{margin:0 0 15px}#error{color:#aa3218}#rep{margin-bottom:8px}
@@ -102,13 +102,86 @@ input[type=range]{height:44px;touch-action:none}
 #addBlock{background:#193d30;color:#fff;min-height:46px}
 .tools{flex-wrap:wrap}#blockActions button{min-width:42px}
 @media(max-width:600px){#builder,#auth{margin:auto auto 0;width:100%;max-width:none;border-radius:22px 22px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom))}}
+/* Session-first layout */
+body{font-family:system-ui,-apple-system,sans-serif;background:#f3f5f1;color:#152d26}
+header{margin-bottom:20px}.dateLine h1{font-size:18px;letter-spacing:-.45px}
+#date{font-weight:550;color:#365247;text-align:right}
+.days{padding:5px;background:#fff;border:1px solid #dce3da;border-radius:18px}
+.days button{font-size:13px;min-width:0;color:#426154}
+.days button.on,.days.sliding button.on{color:#edffcb;background:#16392e}
+#library{background:white;border:1px solid #dce3da;border-radius:16px;margin:0;padding:0 14px}
+#library summary,#advanced>summary{line-height:1.5;padding:15px 0;font-size:15px}
+#filterName{float:right;font-size:12px;color:#416350;margin-top:2px}
+#library[open]{padding-bottom:8px}#library p{text-align:center;margin:10px}
+.fileInput{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
+label:focus-within{outline-offset:3px}#library label:focus-within{outline:2px solid #166b55}
+.sessionHead{gap:6px;flex-wrap:nowrap;margin-bottom:10px}.sessionHead h2{flex:1;margin:0;font-size:19px}
+#undo,#star,#status{min-height:44px;font-weight:600}
+#undo{font-size:13px;padding:8px;color:#264d41}#undo:disabled{color:#67756e;background:#f5f6f4}
+#star{width:44px;padding:0;font-size:24px;color:#174938}
+#star[aria-pressed=true]{color:#82420c;background:#fff0d6}
+.bookends{flex-wrap:wrap;gap:6px;justify-content:flex-start;align-items:center}
+.bookends label:first-child{display:flex;align-items:center;gap:6px}
+.bookends .toggle{margin-left:auto;min-height:44px}
+.bookends input:not([type=checkbox]){margin:0;width:70px;min-height:44px}
+#whole{font-size:13px;line-height:1.55;margin-bottom:7px}
+#activeLabel{color:#325647;font-weight:600}
+.tools{margin:6px 0 10px;gap:6px}.tools button,#blockActions button{min-height:44px;min-width:44px}
+#blockActions{display:flex;gap:4px}#removeBlock{color:#922d19}
+#advanced{margin:5px 0;border-top:1px solid #d3ded7}
+#advanced .hero{margin:0 0 15px}#title{margin:0;font-size:26px}
+#export{background:transparent;border:0;color:#315348;font-size:13px}
+#dock .cta,#insertBlock{background:#b73d12;color:white}
+#dock .cta:disabled,#insertBlock:disabled{background:#63736c}
+#dock #summary{font-weight:600;color:#23483b}
+#dock #msg{font-size:13px;color:#22453c}
+#builder .numberRow{margin-top:9px}#builder label,#builder small{font-size:14px;color:#254638;font-weight:600}
+.counter{display:flex;gap:5px}#builder .counter button{min-width:44px;font-size:20px}
+#builder input{height:46px;margin:0;text-align:center;padding:5px}#repValue{width:58px}#workValue{width:98px}
+#builder #repeatChoices{display:grid;grid-template-columns:repeat(5,1fr)}
+#builder .chips button{min-width:44px;font-size:14px;padding:6px}
+#builder #workChoices{display:grid;grid-template-columns:repeat(5,1fr)}
+#builder #workChoices button{padding:3px}
+#workClock,#restClock{min-width:90px;font-variant-numeric:tabular-nums}
+#afterGap,#builderError{font-size:13px}#builderError{color:#93291a}
+#builderError:empty,#workChoices:empty{display:none}
+#builder #insertBlock{min-height:52px;margin-top:8px}
+#builder{scroll-padding-bottom:80px}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #127959;outline-offset:2px}
+@media(max-width:760px){
+ header{margin-bottom:10px}.dateLine h1{font-size:16px}#date{font-size:13px}
+ .days{margin:6px 0 10px}.days button{font-size:12px}.days b{font-size:19px}
+ article{margin-top:10px}#library summary{padding:12px 0}
+ .gestureHelp{font-size:12px;line-height:1.5;margin:6px 0}
+ #blockRows{max-height:none;overflow:visible}
+ #dock{padding:9px 12px calc(9px + env(safe-area-inset-bottom))}
+ body{padding-bottom:calc(190px + env(safe-area-inset-bottom))}
+ html{scroll-padding-bottom:190px}
+ .tools{display:grid;grid-template-columns:1fr auto}.tools button{font-size:14px}
+ #blockActions{grid-column:1/-1}#blockActions button:last-child{margin-left:auto}
+ #builder .chips button{flex-grow:1}
+}
+@media(max-width:370px){#builder #workChoices{grid-template-columns:repeat(4,1fr)}.bookends label{font-size:12px}#status{font-size:12px}}
+#receipt:not(:empty){background:#e7f1e6;padding:7px 10px;border-radius:9px;font-size:13px;line-height:1.35;margin-bottom:6px;max-height:68px;overflow:auto}
+#dock:has(#receipt:not(:empty)) #summary{font-size:12px;margin-bottom:4px}
+#builder .chips button.on,#builder .counter button:active{background:#193d30;color:#fff}
+#builder #restChoices,#builder #gapChoices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+#builder #restChoices button,#builder #gapChoices button{white-space:normal;font-size:13px}
+#builder #restChoices button:first-child,#builder #gapChoices button:first-child{grid-column:span 2}
+#builder #unitTabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+#builder #unitTabs button{padding:4px;font-size:13px}
+#builder .numberRow{gap:4px}
+#builder #afterGap:empty{display:none}
+#builder input[type=number]{appearance:textfield}
+#builder #buildPreview{font-variant-numeric:tabular-nums}
+@media(max-width:760px){#dock{max-height:35dvh;overflow:auto}#builder .counter button{padding:6px}#filterName{font-size:11px}}
 </style>
 <main><header><strong><i>///</i> PISTA</strong><button id=status>Conexiones</button></header>
-<div class=row><h1>Series de carrera</h1><b id=date></b></div><div class=days id=days></div>
-<div class=layout><section><h2>Elige tu objetivo</h2><nav id=tabs></nav><nav id=types aria-label="Tipo de sesión"><button id=mixed>Bloques mixtos</button><button id=uniform>Series iguales</button></nav><div id=list></div><button id=more hidden></button><button id=manual>＋ Personalizar desde cero</button><p><label style="cursor:pointer;text-decoration:underline">Abrir sesión de Pista<input id=importer hidden type=file accept=".json"></label></p></section>
-<article><div class="row bookends"><label>Calentar (min)<input id=warmUp class=time readonly></label><label class=toggle><input type=checkbox id=loose> Aflojar</label><label><input aria-label="Minutos para aflojar" id=coolDown class=time readonly></label></div>
-<small class=gestureHelp>Desliza ↔ cada valor o tócalo para editar. Mueve el bloque con ⠿.</small><div id=blockRows></div><div id=whole></div><div class="row tools"><button id=addBlock>＋ Añadir bloque</button><button id=copyBlock>Duplicar</button><div id=blockActions><button id=prevBlock aria-label="Subir bloque">↑</button><button id=nextBlock aria-label="Bajar bloque">↓</button><button id=removeBlock>Quitar</button></div></div>
-<div class=hero><small id=blockNumber></small><div class=row><h1 id=title></h1><button id=star aria-label="Marcar como favorita">☆</button></div><div class=bar id=bars></div><small id=volume></small><div id=splits></div></div>
+<div class="row dateLine"><h1>Programar para</h1><b id=date></b></div><div class=days id=days role=group aria-label="Fecha de la sesión"></div>
+<div class=layout><section><details id=library><summary>Explorar plantillas <span id=filterName></span></summary><nav id=tabs aria-label="Distancia objetivo"></nav><nav id=types aria-label="Tipo de sesión"><button id=mixed>Bloques mixtos</button><button id=uniform>Series iguales</button></nav><div id=list></div><button id=more hidden></button><button id=manual>＋ Empezar desde cero</button><p><label style="cursor:pointer;text-decoration:underline">Importar entreno de Pista<input id=importer class=fileInput type=file accept=".json"></label></p></details></section>
+<article><div class="row sessionHead"><h2 id=planTitle>Tu sesión</h2><button id=undo disabled>↶ Deshacer</button><button id=star aria-label="Guardar sesión en favoritos">☆</button></div><div class="row bookends"><label>Calentar · min<input id=warmUp class=time readonly></label><label class=toggle><input type=checkbox id=loose> Aflojar</label><label><input aria-label="Aflojar en minutos" id=coolDown class=time readonly></label></div>
+<small class=gestureHelp>Toca para editar · Desliza ↔ para ajustar · ⠿ para mover</small><div id=blockRows></div><div id=whole></div><small id=activeLabel></small><div class="row tools"><button id=addBlock>＋ Añadir bloque</button><button id=copyBlock>Duplicar</button><div id=blockActions><button id=prevBlock aria-label="Subir bloque">↑</button><button id=nextBlock aria-label="Bajar bloque">↓</button><button id=removeBlock>Quitar</button></div></div>
+<details id=advanced><summary id=advancedTitle>Ritmo, pulso y segmentos</summary><div class=hero><small id=blockNumber></small><div class=row><h2 id=title></h2></div><div class=bar id=bars></div><small id=volume></small><div id=splits></div></div>
 <button id=longOption hidden></button><div id=segments><small id=dragHint>Arrastra las barras para ordenar · Desliza ↔ para ajustar</small><div id=rails></div>
 <details id=arrange><summary id=arrTitle>Ordenar segmentos</summary><div id=sequence></div>
 <div class=row><small>Arrastra ⠿ o usa ↑ ↓</small><button id=resetOrder>Restablecer orden</button></div></details>
@@ -123,18 +196,18 @@ input[type=range]{height:44px;touch-action:none}
 <label id=rest><span id=rl></span><input id=a required></label>
 <label id=styleLabel>Durante la pausa<select id=kind><option value=recovery>Trote suave</option><option value=rest>Descanso</option></select></label>
 </div>
-<div class=row id=quickset></div><details id=edges><summary id=extras></summary><div class=fields><label>Calentar (min)<input id=h type=number min=0 max=180 required></label><label>Enfriar (min)<input id=c type=number min=0 max=180 required></label></div></details>
-<div id=dock><div class=row id=summary></div><button class=cta id=send></button><div role=status id=msg></div></div><button type=button id=export>Descargar JSON</button></form></article></div></main>
+<div class=row id=quickset></div><details id=edges><summary id=extras></summary><div class=fields><label>Calentar · min<input id=h type=number min=0 max=180 required></label><label>Enfriar (min)<input id=c type=number min=0 max=180 required></label></div></details>
+</form></details><div id=dock><div id=receipt role=status></div><div class=row id=summary></div><button class=cta id=send type=submit form=editor></button><div role=status id=msg></div></div><button type=button id=export>Exportar sesión · JSON</button></article></div></main>
 <dialog id=timer><h2 id=what></h2><div class=row><small>Minutos</small><small id=secLabel>Segundos</small></div><div id=wheels><div id=mins class=wheel></div><b id=colon>:</b><div id=secs class=wheel></div></div><div id=quick class=row></div><div class=row><button id=cancel>Cancelar</button><button class=on id=apply>Aplicar</button></div></dialog>
 <dialog id=builder aria-labelledby=buildTitle>
  <div class=row><h2 id=buildTitle>Añadir bloque</h2><button id=cancelBlock aria-label="Cerrar">✕</button></div>
  <div id=unitTabs class=chips></div>
  <div id=buildPreview></div>
- <small>Repeticiones</small><div id=repeatChoices class=chips></div>
- <small id=measureLabel>Distancia</small><div id=workChoices class=chips></div>
- <div id=restOptions><small>Recuperación entre series · trote</small><div id=restChoices class=chips></div></div>
- <small>Ubicación</small><div id=where class=chips></div>
- <small id=beforeBlock></small><div id=gapChoices class=chips></div><button class=cta id=insertBlock>Añadir</button>
+ <div class="row numberRow"><label for=repValue>Repeticiones</label><div class=counter><button id=lessRep aria-label="Una repetición menos">−</button><input id=repValue type=number min=1 max=40 inputmode=numeric required><button id=moreRep aria-label="Una repetición más">+</button></div></div><div id=repeatChoices class=chips></div>
+ <div class="row numberRow"><label id=measureLabel for=workValue>Distancia</label><input id=workValue type=number inputmode=numeric min=1 max=100000 required><button id=workClock></button></div><div id=workChoices class=chips></div>
+ <div id=restOptions><div class="row numberRow"><small id=restLabel>Entre repeticiones</small><button id=restClock></button></div><div id=restChoices class=chips></div></div>
+ <div id=positionOptions><small>Ubicación</small><div id=where class=chips></div></div>
+ <div id=transitionOptions><small id=beforeBlock></small><div id=gapChoices class=chips></div><p id=afterGap></p></div><p id=builderError role=alert></p><button class=cta id=insertBlock>Añadir</button>
 </dialog>
 <dialog id=auth aria-labelledby=connectionsTitle>
  <div class=row><h2 id=connectionsTitle>Conexiones</h2><button id=closeLogin aria-label="Cerrar conexiones">✕</button></div>
