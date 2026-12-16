@@ -94,11 +94,9 @@ input[type=range]{height:44px;touch-action:none}
 #buildPreview{background:#192f25;color:#e3ffad;font-size:19px;padding:14px;border-radius:13px;margin-bottom:15px;font-weight:bold}
 #insertBlock{position:sticky;bottom:0}#beforeBlock{font-size:13px}
 #builder small{font-weight:bold;color:#385149}
-#auth p,#setup{line-height:1.45;font-size:14px}
+#auth p{line-height:1.45;font-size:14px}
 .provider{border:1px solid #cfdbd1;border-radius:16px;margin-bottom:10px;padding:14px}
 .provider small{display:block;margin-top:6px}.provider button,#logout{width:100%}
-#setup{overflow-wrap:anywhere}#setup summary{cursor:pointer;font-weight:bold;padding:12px 0}
-#setup code{display:block;background:#eff3ee;padding:9px;user-select:all}
 #addBlock{background:#193d30;color:#fff;min-height:46px}
 .tools{flex-wrap:wrap}#blockActions button{min-width:42px}
 @media(max-width:600px){#builder,#auth{margin:auto auto 0;width:100%;max-width:none;border-radius:22px 22px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom))}}
@@ -191,12 +189,9 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #12
 #auth .checks{margin-bottom:10px}
 #auth .checks div{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #dce6dc;padding:12px 0;font-size:14px}
 #auth .checks b{color:#236244}#auth .checks .missing{color:#8e3f16}
-#setup #gCallback,#setup #iCallback{display:block;padding:12px;user-select:all}
-#setup code{display:inline;padding:2px 4px}
 body:has(#auth:not([hidden])){padding-bottom:0}
 #googleButton{margin-top:14px;min-width:0}#googleNotice:empty{display:none}
 #googleCard .toggle{min-height:44px}#googleCard input{margin:0;flex:none}
-#setup #googleOrigin,#setup #googleCallback{display:block;padding:10px;margin:6px 0;user-select:all}
 </style>
 <main id=planner><header><strong><i>///</i> PISTA</strong><button id=status>Conexiones</button></header>
 <div class="row dateLine"><h1>Programar para</h1><b id=date></b></div><div class=days id=days role=group aria-label="Fecha de la sesión"></div>
@@ -237,22 +232,30 @@ body:has(#auth:not([hidden])){padding-bottom:0}
   <h1 id=connectionsTitle tabindex=-1>Conexiones</h1>
   <p id=info></p><button id=retryAccount hidden>Reintentar conexión</button>
   <div id=accountHint hidden></div>
-  <div class=provider id=googleCard>
+  <div hidden class=provider id=googleCard>
    <div class=row><h2>Entrar con Google</h2><small id=googleState></small></div>
    <p id=googleHelp>Guarda tus favoritos en Pista y recupéralos en tus dispositivos.</p>
    <label class=toggle id=rememberLabel><input type=checkbox id=remember checked> Recordarme en este dispositivo</label>
-   <div id=googleButton></div>
+   <button class=on id=firebaseLogin hidden>Continuar con Google</button><div id=googleButton></div>
    <p id=googleNotice role=status></p><button id=googleRetry hidden>Volver a cargar Google</button>
   </div>
-  <h2>Destino de los entrenos</h2>
-  <div class=provider id=garminCard>
+  <h2 id=destTitle>Destino de los entrenos</h2>
+  <p id=noDest hidden>El envío al calendario aún no está activo. Puedes guardar tus series o descargar el archivo del entreno.</p>
+  <div hidden class=provider id=garminCard>
    <div class=row><h2>Garmin Connect</h2><small id=garminState></small></div>
    <p>Envía al calendario de Garmin directamente. Autoriza el permiso para recibir entrenamientos.</p>
    <button id=linkGarmin>Vincular Garmin</button>
   </div>
-  <div class=provider id=intervalsCard>
+  <div hidden class=provider id=intervalsCard>
    <div class=row><h2>Intervals.icu</h2><small id=intervalsState></small></div>
    <p>Programa en Intervals.icu y sincroniza con Garmin.</p>
+   <form id=personalForm hidden autocomplete=off>
+    <p>En <a href="https://intervals.icu/settings" target=_blank rel=noreferrer>Ajustes de Intervals.icu</a> abre Developer Settings y copia tu API Key. Solo para uso personal en este equipo.</p>
+    <label>Clave personal de Intervals.icu<input type=password id=personalKey autocomplete=off required maxlength=512 style="display:block;width:100%;font-size:16px;padding:12px"></label>
+    <p>Se recuerda hasta cerrar el navegador o detener Pista, como máximo 24 horas.</p>
+    <button class=on id=personalSubmit>Comprobar y vincular</button>
+    <p role=status id=personalMsg></p>
+   </form>
    <button id=linkIntervals>Vincular Intervals.icu</button>
    <details id=bridgeSteps><summary>Cómo activar el envío al reloj</summary>
     <p>En <a id=intervalsSettings href="https://intervals.icu/settings" rel=noreferrer>Ajustes de Intervals.icu</a>, conecta Garmin y activa <b>Upload planned workouts</b> para carrera. Vuelve con Atrás. Si ya lo activaste, no hace falta repetirlo.</p>
@@ -268,33 +271,6 @@ body:has(#auth:not([hidden])){padding-bottom:0}
    <button id=logout>Desvincular cuenta</button></details>
   </div>
   <p role=status id=linkMessage></p>
-  <button id=adminLink>Configuración para el administrador →</button>
- </div>
- <div id=setup hidden>
-  <h1 id=setupTitle tabindex=-1>Configuración de Pista</h1>
-  <p>Solo para quien administra el sitio. Cada proveedor se configura una vez para todos los corredores.</p>
-  <div class=provider>
-   <h2>Estado del servidor</h2><p id=serverState></p>
-   <div class=checks id=checklist></div>
-   <button id=recheck>Comprobar de nuevo</button>
-  </div>
-  <div class=provider><h2>1 · Cloudflare</h2>
-   <p>En <a href="https://dash.cloudflare.com/" rel=noreferrer>Cloudflare</a>, abre Workers & Pages → pista → Settings → Variables and Secrets. Google solo requiere un ID de cliente público y D1. Nunca introduzcas tu contraseña personal.</p>
-   <p>En Bindings vincula la base D1 <b>pista-favoritos</b> como <code>DB</code> para el acceso con Google, los favoritos y el envío directo.</p>
-  </div>
-  <div class=provider><h2>2 · Iniciar sesión con Google</h2>
-   <p>En <a href="https://console.cloud.google.com/auth/clients" rel=noreferrer>Google Auth Platform</a> crea un cliente de aplicación web. Registra el origen JavaScript y la URL de redirección.</p>
-   <code id=googleOrigin></code><code id=googleCallback></code>
-   <p>En el Worker guarda <code>GOOGLE_CLIENT_ID</code> como variable de texto. No se usa el secreto de cliente de Google.</p></div>
-  <div class=provider><h2>3 · Envío de entrenos</h2>
-   <p>Solo para los destinos deportivos, configura <code>SESSION_SECRET</code> con 32 bytes aleatorios en hexadecimal para cifrar la autorización. Es una clave de la aplicación, jamás tu contraseña.</p>
-   <a href="https://developer.garmin.com/gc-developer-program/overview/" rel=noreferrer>Solicitar Training API a Garmin</a>
-   <p>Activa Workout Import. Guarda GARMIN_CLIENT_ID y GARMIN_CLIENT_SECRET. Registra este retorno OAuth.</p><code id=gCallback></code>
-   <p><a href="https://intervals.icu/oauth/apply" rel=noreferrer>Registrar Pista en Intervals.icu</a></p>
-   <p>Solicita CALENDAR:WRITE con PKCE. Guarda INTERVALS_CLIENT_ID e INTERVALS_CLIENT_SECRET tras la aprobación. Registra este retorno OAuth.</p><code id=iCallback></code>
-  </div>
-  <p>Despliega el Worker y prueba con una cuenta real. Detectar variables no confirma que el proveedor haya aprobado el acceso.</p>
-  <button class=on id=backAccount>Ver conexiones</button>
  </div>
 </section>
 <script src="/app.js"></script></html>

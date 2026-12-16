@@ -87,3 +87,31 @@ test('Google favorites stay isolated and survive linking and unlinking a trainin
  await login(true,{sub:'another'});await request('status')
  assert.deepEqual(await favorites('list'),[])
 })
+test('Firebase Google requires project, verified provider, fresh token and isolated accounts',async t=>{
+ const {env,request,jar}=server(t)
+ delete env.GOOGLE_CLIENT_ID
+ const now=Math.floor(Date.now()/1000)
+ const base={sub:'runner',aud:'garmin-3eda1',iss:'https://securetoken.google.com/garmin-3eda1',exp:now+3600,auth_time:now,firebase:{sign_in_provider:'google.com'}}
+ let uid='runner',disabled=false
+ globalThis.fetch.mock.mockImplementation(async(url,init)=>{
+  assert.ok(url.startsWith('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='))
+  if(JSON.parse(init.body).idToken==='fake.fake.fake')return new Response('',{status:400})
+  return Response.json({users:[{localId:uid,disabled,emailVerified:true,providerUserInfo:[{providerId:'google.com',rawId:'google-'+uid}]}]})
+ })
+ const enter=(extra={},remember=true)=>request('firebase',{idToken:'header.'+encode({...base,sub:uid,...extra})+'.sig',remember})
+ assert.match((await request('status')).headers.get('X-Pista-Config'),/firebase/)
+ assert.equal((await request('firebase',{idToken:'fake.fake.fake'})).status,401)
+ for(const bad of [{aud:'other'},{sub:'other'},{firebase:{}},{iss:'other'},{exp:0},{auth_time:now-700}])assert.equal((await enter(bad)).status,401)
+ disabled=true;assert.equal((await enter()).status,401);disabled=false
+ assert.equal(jar['__Host-google'],undefined)
+ assert.match((await enter()).headers.getSetCookie()[0],/Secure; HttpOnly; SameSite=Lax; Max-Age=7776000/)
+ assert.equal((await request('status')).headers.get('X-Pista-Identity'),'google')
+ const series={n:2,u:'m',w:800,t:400,r:'s',a:60,h:0,c:0,kind:'recovery',z:0}
+ const fav=async op=>(await request('favorites',{op,series})).json()
+ assert.deepEqual(await fav('add'),[series])
+ await request('signout',{});uid='runner2'
+ assert.doesNotMatch((await enter({},false)).headers.getSetCookie()[0],/Max-Age/)
+ await request('status');assert.deepEqual(await fav('list'),[])
+ await request('signout',{});uid='runner'
+ await enter();await request('status');assert.deepEqual(await fav('list'),[series])
+})

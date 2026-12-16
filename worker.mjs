@@ -1,4 +1,4 @@
-import {googleAccount,googleReady} from './google.mjs'
+import {googleAccount,googleReady,legacyReady} from './google.mjs'
 import {garminWorkout,deliver} from './garmin.mjs'
 const enc=new TextEncoder()
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
@@ -77,6 +77,8 @@ export default {async fetch(req,env){
  const cookie=(name,value,ttl)=>headers.append('Set-Cookie','__Host-'+name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax'+(ttl===null?'':'; Max-Age='+ttl))
  const read=name=>unseal(env,(req.headers.get('Cookie')||'').split(/; */).find(x=>x.startsWith('__Host-'+name+'='))?.split('=')[1])
  const secure=env.SESSION_SECRET?.length>=32
+ const personal=env.PERSONAL===true&&secure&&url.origin==='http://localhost:8743'
+ const basic=key=>'Basic '+btoa('API_KEY:'+key)
  const routes={
   intervals:{id:env.INTERVALS_CLIENT_ID,secret:env.INTERVALS_CLIENT_SECRET,callback:'/api/callback',authorize:'https://intervals.icu/oauth/authorize',token:'https://intervals.icu/api/oauth/token',revoke:'https://intervals.icu/api/v1/disconnect-app'},
   garmin:{id:env.GARMIN_CLIENT_ID,secret:env.GARMIN_CLIENT_SECRET,callback:'/api/garmin/callback',authorize:'https://connect.garmin.com/oauth2Confirm',token:'https://diauth.garmin.com/di-oauth2-service/oauth/token',revoke:'https://apis.garmin.com/wellness-api/rest/user/registration'}
@@ -88,7 +90,7 @@ export default {async fetch(req,env){
  const google=await googleAccount(req,env,{path,headers,cookie,reply,redirect,random,digest:async x=>b64(await hash(x))})
  if(google.response)return google.response
  const sports=secure?await read('pista'):{}
- const linked=sports.token&&sports.googleSid===google.sid&&available.includes(sports.provider||'intervals')
+ const linked=sports.token&&sports.googleSid===google.sid&&(sports.personal?personal:available.includes(sports.provider||'intervals'))
  const session=linked?sports:google.sid?{owner:google.owner,sid:google.sid,provider:'google'}:{}
  const current=session.provider||'intervals'
  if(path==='/api/status'){
@@ -99,14 +101,14 @@ export default {async fetch(req,env){
    }catch{headers.set('X-Pista-DB','error')}
   }
   headers.set('X-Pista-Providers',available.join(','))
-  headers.set('X-Pista-Config',[secure?'session':'',env.DB?'db':'',googleReady(env)?'google':'',...Object.keys(routes).filter(k=>routes[k].id&&routes[k].secret)].filter(Boolean).join(','))
+  headers.set('X-Pista-Config',[personal?'personal':'',secure?'session':'',env.DB?'db':'',googleReady(env)?'google':'',env.DB&&!legacyReady(env)?'firebase':'',...Object.keys(routes).filter(k=>routes[k].id&&routes[k].secret)].filter(Boolean).join(','))
   if(google.sid)headers.set('X-Pista-Identity','google')
   if(session.sid&&(linked||google.sid)){
    headers.set('X-Pista-Session',session.sid)
    headers.set('X-Pista-Provider',current)
    return reply('ok')
   }
-  return reply(available.length||googleReady(env)?'off':'demo')
+  return reply(personal||available.length||googleReady(env)?'off':'demo')
  }
  if(path==='/api/login'||path==='/api/garmin/login'||path===cfg.callback){
   if(!available.includes(provider)||req.method!=='GET')return reply('Conexión sin configurar en el Worker.',503)
@@ -148,12 +150,24 @@ export default {async fetch(req,env){
  }
  if(req.method!=='POST'||req.headers.get('Origin')!==url.origin||req.headers.get('Content-Type')!=='application/json')return reply('Solicitud inválida',403)
 
+ if(personal&&path==='/api/personal'){
+  if(session.sid)return reply('Cierra la sesión anterior.',409)
+  const {key}=await req.json()
+  if(typeof key!=='string'||!/^[!-~]{1,512}$/.test(key))return reply('Revisa la clave.',400)
+  const res=await fetch('https://intervals.icu/api/v1/athlete/0',{redirect:'error',headers:{Authorization:basic(key)}})
+  if(!res.ok)return reply('Intervals.icu no pudo validar la clave.',401)
+  const {id}=await res.json()
+  if(!id)return reply('No se pudo identificar al atleta.',502)
+  const owner=b64(await hash('pista:intervals:'+id))
+  cookie('pista',await seal(env,{personal:true,provider:'intervals',owner,token:key,sid:random()},86400),null)
+  return reply('ok')
+ }
  if(!session.sid||!session.owner)return reply('Vuelve a vincular tu cuenta en Conexiones.',401)
  if(req.headers.get('X-Pista-Session')!==session.sid){
   headers.set('X-Pista-Stale','1')
   return reply('Cambió la cuenta. Recarga antes de continuar.',409)
  }
- if(path==='/api/signout'){
+ if(path==='/api/signout'||path==='/api/logout'&&session.personal){
   if(google.end)await google.end()
   cookie('pista','',0);cookie('flow','',0)
   return reply('ok')
@@ -200,7 +214,7 @@ export default {async fetch(req,env){
   return result
  }
  workout.external_id='pista-'+b64(await hash(JSON.stringify(workout))).slice(0,24)
- const result=await fetch('https://intervals.icu/api/v1/athlete/0/events/bulk?upsert=true',{method:'POST',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},body:JSON.stringify([workout])})
+ const result=await fetch('https://intervals.icu/api/v1/athlete/0/events/bulk?upsert=true',{method:'POST',redirect:'error',headers:{Authorization:session.personal?basic(session.token):'Bearer '+session.token,'Content-Type':'application/json'},body:JSON.stringify([workout])})
  if([401,403].includes(result.status)){cookie('pista','',0);return reply('Reconecta Intervals.icu y permite modificar el calendario.',401)}
  if(!result.ok)return reply('Intervals.icu rechazó el envío. Revisa tu calendario.',502)
  const saved=await result.json()

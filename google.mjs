@@ -1,8 +1,10 @@
+import firebase from './public/firebase-config.mjs'
 // Google Identity Services in redirect mode. Only the public web client ID is required.
 const jwks='https://www.googleapis.com/oauth2/v3/certs'
 const decode=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
 const json=s=>JSON.parse(new TextDecoder().decode(decode(s)))
-export const googleReady=env=>!!env.DB&&/^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID||'')
+export const legacyReady=env=>!!env.DB&&/^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID||'')
+export const googleReady=env=>!!env.DB
 export function cookieValue(req,name){
  const parts=(req.headers.get('Cookie')||'').split(/;\s*/).filter(p=>p.startsWith(name+'='))
  return parts.length===1?parts[0].slice(name.length+1):''
@@ -40,8 +42,42 @@ export async function googleAccount(req,env,ctx){
  const ready=googleReady(env)
  const raw=cookieValue(req,'__Host-google')
  const table=async()=>env.DB.prepare('CREATE TABLE IF NOT EXISTS google_sessions (ref TEXT PRIMARY KEY, owner TEXT NOT NULL, sid TEXT NOT NULL, expires INTEGER NOT NULL)').run()
+ async function issue(sub,remember){
+   const owner=await digest('pista:google:'+sub)
+   const token=(remember?'r_':'t_')+random(),ttl=(remember?90:1)*86400
+   await table()
+   await env.DB.prepare('DELETE FROM google_sessions WHERE expires<=?').bind(Date.now()).run()
+   await env.DB.prepare('INSERT INTO google_sessions (ref,owner,sid,expires) VALUES(?,?,?,?)')
+    .bind(await digest(token),owner,random(),Date.now()+ttl*1000).run()
+   cookie('google',token,remember?ttl:null)
+   cookie('pista','',0);cookie('flow','',0)
+ }
+ if(path==='/api/firebase'){
+  const deny=(status=401)=>({response:reply('No se pudo validar el acceso con Google.',status)})
+  if(!ready||legacyReady(env)||req.method!=='POST'||req.headers.get('Origin')!==new URL(req.url).origin||req.headers.get('Content-Type')!=='application/json')return deny(403)
+  try{
+   const text=await req.text()
+   if(text.length>16384)return deny(400)
+   const {idToken,remember}=JSON.parse(text)
+   if(typeof idToken!=='string'||idToken.split('.').length!==3)return deny()
+   // Firebase authenticates the token. Only use provider IDs returned by Google.
+   const res=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+firebase.apiKey,{
+    method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken})
+   })
+   if(!res.ok)return deny()
+   const user=(await res.json()).users?.[0]
+   const claims=json(idToken.split('.')[1]), now=Date.now()/1000
+   const sub=user?.providerUserInfo?.find(p=>p.providerId==='google.com')?.rawId
+   if(!sub||user.disabled||!user.emailVerified||claims.sub!==user.localId||
+      claims.aud!==firebase.projectId||claims.iss!=='https://securetoken.google.com/'+firebase.projectId||
+      claims.firebase?.sign_in_provider!=='google.com'||!(claims.exp>now)||!(claims.auth_time>=now-600&&claims.auth_time<=now+60)||
+      Number(user.validSince)>claims.auth_time)return deny()
+   await issue(sub,remember===true)
+   return {response:reply('ok')}
+  }catch{return deny()}
+ }
  if(path==='/api/google/start'){
-  if(!ready||req.method!=='POST'||req.headers.get('Origin')!==new URL(req.url).origin||req.headers.get('Content-Type')!=='application/json')return {response:reply('Acceso no disponible.',403)}
+  if(!legacyReady(env)||req.method!=='POST'||req.headers.get('Origin')!==new URL(req.url).origin||req.headers.get('Content-Type')!=='application/json')return {response:reply('Acceso no disponible.',403)}
   const {remember=true}=await req.json()
   const nonce=(remember?'r_':'t_')+random()
   headers.append('Set-Cookie','__Host-google-flow='+nonce+'; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=600')
@@ -50,7 +86,7 @@ export async function googleAccount(req,env,ctx){
  }
  if(path==='/api/google/callback'){
   const fail=()=>({response:redirect('/?auth=google-error')})
-  if(!ready||req.method!=='POST'||!req.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded'))return fail()
+  if(!legacyReady(env)||req.method!=='POST'||!req.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded'))return fail()
   const csrf=cookieValue(req,'g_csrf_token'),nonce=cookieValue(req,'__Host-google-flow')
   if(!csrf||!nonce||Number(req.headers.get('content-length'))>16384)return fail()
   const form=new URLSearchParams(await req.text())
@@ -58,14 +94,7 @@ export async function googleAccount(req,env,ctx){
   headers.append('Set-Cookie','__Host-google-flow=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0')
   try{
    const sub=await verifyGoogle(form.get('credential'),env.GOOGLE_CLIENT_ID,nonce)
-   const owner=await digest('pista:google:'+sub)
-   const remember=nonce.startsWith('r_'),token=(remember?'r_':'t_')+random(),ttl=(remember?90:1)*86400
-   await table()
-   await env.DB.prepare('DELETE FROM google_sessions WHERE expires<=?').bind(Date.now()).run()
-   await env.DB.prepare('INSERT INTO google_sessions (ref,owner,sid,expires) VALUES(?,?,?,?)')
-    .bind(await digest(token),owner,random(),Date.now()+ttl*1000).run()
-   cookie('google',token,remember?ttl:null)
-   cookie('pista','',0);cookie('flow','',0)
+   await issue(sub,nonce.startsWith('r_'))
    return {response:redirect('/?auth=google')}
   }catch{return fail()}
  }

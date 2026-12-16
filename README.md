@@ -2,7 +2,17 @@
 
 Editor de series de carrera para Cloudflare Workers con archivos estáticos. Hay dos rutas OAuth independientes. Una usa Garmin Connect Training API directamente. La otra usa Intervals.icu con sincronización a Garmin. Una sesión tiene un solo destino activo. No se solicitan contraseñas de Garmin. El editor funciona también sin configurar OAuth.
 
-## Acceso opcional con Google
+## Google con Firebase Authentication
+
+En producción se usa el proyecto web garmin-3eda1 con el SDK modular de Firebase Auth. La configuración web pública se encuentra en public/firebase-config.mjs. No se usa Analytics. No se necesita Firebase Hosting. En Authentication habilita Google, selecciona el correo de soporte y agrega pista.xylent.workers.dev a los dominios autorizados. La sesión requiere DB en D1. Si existe GOOGLE_CLIENT_ID se mantiene el flujo anterior de Google Identity Services en su lugar.
+
+El SDK conserva el token en memoria para el intercambio inicial. El Worker comprueba la cuenta con Firebase y crea una sesión de Pista revocable por dispositivo. El usuario puede desmarcar Recordarme. No se guarda la contraseña. La sesión de Pista es independiente de la de Google. Para invalidar todas las sesiones de Pista de una cuenta deshabilitada elimina sus filas de google_sessions.
+
+## Intervals.icu en equipo personal
+
+Con Node 24 ejecuta `node personal.mjs` y abre http://localhost:8743/#conexiones. Pega tu propia API Key de Intervals.icu en el formulario local. La clave se valida con el atleta 0 y se conserva en una cookie de sesión cifrada con una clave efímera en memoria. Cierra sesión o detén el proceso para dejar de usarla. Para revocarla regenera la clave en Intervals.icu. Este modo no tiene favoritos de nube. No lo expongas por túnel ni lo compartas. La aplicación multiusuario usa [OAuth](https://intervals.icu/api-terms/) para los destinos deportivos.
+
+## Acceso alternativo con Google Identity Services
 
 1. En [Google Auth Platform](https://console.cloud.google.com/auth/clients) habilita un cliente web de Google Identity Services para el dominio estable de producción. Configura el origen JavaScript exacto, sin ruta, y el retorno HTTPS del mismo dominio con la ruta `/api/google/callback`. Si el proyecto está en pruebas, incluye a tus usuarios de prueba.
 2. Configura `GOOGLE_CLIENT_ID` como texto en el Worker y vincula D1 como `DB`. No se requieren contraseñas ni un secreto de Google ni SESSION_SECRET para el acceso y los favoritos. El botón oficial aparece en Conexiones cuando el Worker detecta ambos requisitos. La vista previa estática no inicia sesión.
@@ -68,7 +78,7 @@ Comparte la dirección estable del Worker sin parámetros. El editor recuerda la
 
 En un dispositivo compartido cierra sesión en Pista y en el proveedor. Al cambiar de sesión, el editor descarta borradores y el historial de cambios anterior. Cerrar sesión solo elimina la autorización almacenada en este navegador. Desvincular revoca también el permiso del proveedor. Cada perfil de navegador admite una sesión a la vez.
 
-La página de diagnóstico `/#configuracion` es una guía de solo lectura, sin campos para introducir secretos. Comprueba la presencia de variables en el Worker y ejecuta una consulta de lectura en D1. Esto no verifica permisos remotos. Las variables se definen en Cloudflare. Usa el mismo dominio para los retornos OAuth y la aplicación.
+La ruta anterior /#configuracion abre Conexiones. Los corredores solo ven las opciones de acceso y vinculación disponibles.
 
 ## Puesta en marcha multiusuario
 

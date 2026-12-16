@@ -115,7 +115,7 @@ document.querySelectorAll('.pick').forEach(b=>{
  b.classList.toggle('on',current);b.setAttribute('aria-pressed',String(current))
 })
 $('send').disabled=!ok||busy
-$('send').textContent=busy?'Programando…':connected?(provider==='garmin'?'Programar en Garmin':'Programar en Intervals.icu')+' · '+fmt(dates[selected],{day:'numeric',month:'short'}):googleUser?'Elegir destino':online?'Vincular cuenta':sitePreview?'Ver conexiones · Vista previa':'Ver conexiones'
+$('send').textContent=busy?'Programando…':connected?(provider==='garmin'?'Programar en Garmin':'Programar en Intervals.icu')+' · '+fmt(dates[selected],{day:'numeric',month:'short'}):googleUser?(available.length?'Elegir destino':'Mi cuenta'):online?(available.length?'Vincular cuenta':'Mi cuenta'):sitePreview?'Ver conexiones · Vista previa':'Ver conexiones'
 $('undo').disabled=busy||!checkpoints.length
 paint()
 remember()
@@ -184,7 +184,7 @@ $('apply').onclick=()=>{
 let googleUser=false,provider='',available=[],config=[],hasWorker=false,serverError=false
 let accountPage='',checking=false,accountChange=false,dbCheck=''
 const sitePreview=location.protocol==='file:'||location.hostname?.endsWith('.chatgpt.site')
-const routeName=()=>location.hash==='#configuracion'?'setup':location.hash==='#conexiones'?'account':''
+const routeName=()=>['#configuracion','#conexiones'].includes(location.hash)?'account':''
 function state(ok){
  connected=ok&&provider!=='google'
  if(!ok){googleUser=false;sessionId='';provider='';$('receipt').textContent=''}
@@ -211,17 +211,59 @@ function connect(route){
  }catch{$('linkMessage').textContent='Permite el almacenamiento de sesión para conservar el entreno.';return}
  location.assign(route==='garmin'?'/api/garmin/login':'/api/login')
 }
+let firebaseModule,firebaseLoading=false
+async function prepareFirebase(){
+ if(firebaseLoading)return
+ firebaseLoading=true
+ $('googleNotice').textContent='Cargando Google…'
+ try{
+  firebaseModule=await import('/firebase.js')
+  $('googleNotice').textContent=''
+  $('firebaseLogin').disabled=false
+ }catch{
+  $('googleNotice').textContent='No se pudo cargar Google. Revisa tu red y vuelve a intentarlo.'
+  $('googleRetry').hidden=false
+ }finally{firebaseLoading=false}
+}
+$('firebaseLogin').onclick=async()=>{
+ if(!firebaseModule||accountChange||sessionId||checking||busy)return
+ accountChange=true
+ $('firebaseLogin').disabled=true
+ $('googleNotice').textContent='Esperando a Google…'
+ try{
+  await firebaseModule.login($('remember').checked)
+  accountChange=false
+  if(!await checkSession()||!googleUser)throw Error()
+  notifyTabs();page('')
+  $('receipt').textContent='Sesión iniciada. Tus favoritos se guardan en esta cuenta.'
+ }catch(e){
+  $('googleNotice').textContent=({
+   'auth/popup-closed-by-user':'Acceso cancelado. Puedes volver a intentarlo.',
+   'auth/popup-blocked':'Permite ventanas emergentes para entrar con Google.',
+   'auth/unauthorized-domain':'Google aún no admite este dominio de Pista.',
+   'auth/operation-not-allowed':'Google aún no está habilitado para este sitio.',
+   'auth/configuration-not-found':'Google aún no está habilitado para este sitio.'
+  })[e.code]||'No se pudo iniciar sesión. Reintenta en tu navegador habitual.'
+ }finally{accountChange=false;$('firebaseLogin').disabled=false}
+}
 let googleInit,googleAttempt=0,googleLoading=false,googleIssued=0
 function googlePanel(){
  const ready=config.includes('google')
- $('googleCard').hidden=connected&&!googleUser
+ const firebase=config.includes('firebase')
+ $('googleCard').hidden=!ready||connected&&!googleUser
+ $('firebaseLogin').hidden=!firebase||!!sessionId
+ $('firebaseLogin').disabled=!firebaseModule||accountChange||checking||serverError
  $('googleState').textContent=googleUser?'Sesión activa':ready?'Disponible':sitePreview?'Vista previa':'Pendiente'
  $('rememberLabel').hidden=(!ready&&!sitePreview)||googleUser
  if(sitePreview)$('remember').disabled=true
- $('googleButton').hidden=!ready||googleUser
- $('googleHelp').textContent=googleUser?'Pista guarda tus favoritos privados asociados a tu acceso con Google.':ready?'Guarda favoritos privados. La sesión se recuerda hasta 90 días y se renueva con el uso. Desmarca la opción si compartes el equipo.':sitePreview?'En producción, Pista recuerda tu sesión de Google hasta 90 días y la renueva con el uso.':'El administrador debe activar Google en Pista.'
+ $('googleButton').hidden=firebase||!ready||googleUser
+ $('googleHelp').textContent=googleUser?'Pista guarda tus favoritos privados asociados a tu acceso con Google.':ready?'Guarda favoritos privados. La sesión se recuerda hasta 90 días y se renueva con el uso. Desmarca la opción si compartes el equipo.':sitePreview?'En producción, Pista recuerda tu sesión de Google hasta 90 días y la renueva con el uso.':''
  if(googleUser||!ready||connected){
   googleIssued=0;$('googleButton').replaceChildren();$('googleNotice').textContent='';$('googleRetry').hidden=true
+  return
+ }
+ if(firebase){
+  if(accountPage==='account'&&!firebaseModule&&!checking&&!serverError&&!accountChange)prepareFirebase()
   return
  }
  if(accountPage==='account'&&!checking&&!serverError&&!accountChange&&!googleLoading&&Date.now()-googleIssued>480000)prepareGoogle()
@@ -258,70 +300,72 @@ async function prepareGoogle(){
   $('googleRetry').hidden=false
  }finally{googleLoading=false;$('remember').disabled=false}
 }
-$('remember').onchange=$('googleRetry').onclick=prepareGoogle
+$('remember').onchange=()=>{if(!config.includes('firebase'))prepareGoogle()}
+$('googleRetry').onclick=()=>{ $('googleRetry').hidden=true; return config.includes('firebase')?prepareFirebase():prepareGoogle() }
+$('personalForm').onsubmit=async e=>{
+ e.preventDefault()
+ if(accountChange||checking||sessionId||!config.includes('personal'))return
+ accountChange=true
+ $('personalSubmit').disabled=true
+ $('personalMsg').textContent='Comprobando…'
+ try{
+  const key=$('personalKey').value.trim()
+  $('personalKey').value=''
+  const res=await fetch('/api/personal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key})})
+  accountChange=false
+  if(!res.ok||!await checkSession()||!connected)throw Error()
+  $('personalMsg').textContent=''
+  notifyTabs();page('');$('receipt').textContent='Intervals.icu vinculado. Revisa la fecha y pulsa Programar.'
+ }catch{$('personalMsg').textContent='No se pudo vincular. Comprueba la clave y la conexión.'}
+ finally{accountChange=false;$('personalSubmit').disabled=false}
+}
 function renderAccount(){
+ const personal=config.includes('personal')
+ $('personalForm').hidden=!personal||connected
+ if(!accountPage||connected)$('personalKey').value=''
+ $('star').hidden=personal
  $('planner').hidden=!!accountPage
  $('auth').hidden=!accountPage
- $('setup').hidden=accountPage!=='setup'
  $('accountView').hidden=accountPage!=='account'
- $('info').textContent=checking?'Comprobando la sesión…':serverError?'No pudimos consultar tu conexión. Vuelve a intentarlo.':connected?'Ya puedes programar desde el editor. El calendario usará esta cuenta hasta que cierres sesión o caduque el permiso.':googleUser?'Ya iniciaste sesión. Vincula un destino solo si quieres enviar entrenamientos.':sitePreview?'Vista previa. Aquí puedes probar el editor. La vinculación se realiza en la versión de producción de Pista.':online?'Elige una cuenta. Volverás a tu entreno en esta pestaña tras autorizar a Pista.':'El envío aún no está habilitado. Puedes editar y descargar tu sesión.'
+ $('info').textContent=checking?'Comprobando la sesión…':serverError?'No pudimos consultar tu conexión. Vuelve a intentarlo.':connected?'Ya puedes programar desde el editor. El calendario usará esta cuenta hasta que cierres sesión o caduque el permiso.':googleUser?'Ya iniciaste sesión. Vincula un destino solo si quieres enviar entrenamientos.':sitePreview?'Vista previa. Aquí puedes probar el editor. La vinculación se realiza en la versión de producción de Pista.':config.includes('google')?'Entra para recuperar tus series favoritas en cualquier dispositivo.':online?'Elige dónde programar tu sesión.':'Puedes editar y descargar tu entreno.'
  $('accountHint').hidden=!connected
  $('accountHint').textContent=connected?'Destino activo · '+(provider==='garmin'?'Garmin Connect':'Intervals.icu'):''
  for(const [route,label,id] of [['garmin','Garmin','linkGarmin'],['intervals','Intervals.icu','linkIntervals']]){
   const linked=provider===route,ready=available.includes(route)
   const btn=$(id)
-  $(route+'Card').hidden=connected&&!linked
+  $(route+'Card').hidden=!linked&&(!ready&&!(personal&&route==='intervals')||connected)
   btn.textContent='Vincular '+label
   btn.hidden=linked||!ready
   btn.disabled=busy||checking||accountChange||serverError
   btn.className='on'
-  $(route+'State').textContent=linked?'Vinculada':ready?'Disponible':sitePreview?'Vista previa':'No disponible'
+  $(route+'State').textContent=linked?'Vinculada':personal?'Uso personal':ready?'Disponible':sitePreview?'Vista previa':'No disponible'
   btn.onclick=()=>connect(route)
  }
  $('manageAccount').hidden=!sessionId
- $('revokeOptions').hidden=!connected
- $('googleOrigin').textContent=hasWorker?location.origin:'https://TU-DOMINIO'
- $('googleCallback').textContent=$('googleOrigin').textContent+'/api/google/callback'
+ $('revokeOptions').hidden=!connected||personal
  googlePanel()
  $('retryAccount').hidden=!serverError
- $('adminLink').hidden=!!sessionId||available.length>0||serverError
- $('serverState').textContent=sitePreview?'Vista previa sin servidor de cuentas. Abre esta sección en el dominio estable del Worker. Sustituye TU-DOMINIO por ese dominio.':serverError?'No se pudo consultar el Worker.':hasWorker?'Revisión de los recursos declarados en este despliegue.':'Sin datos del servidor.'
- const base=hasWorker?location.origin:'https://TU-DOMINIO'
- $('gCallback').textContent=base+'/api/garmin/callback'
- $('iCallback').textContent=base+'/api/callback'
- $('recheck').hidden=sitePreview
- $('recheck').disabled=checking
- $('checklist').replaceChildren()
- for(const [key,label] of [['session','Secreto de sesión'],['db','Base de datos D1'],['google','Google y D1'],['garmin','Credenciales de Garmin'],['intervals','Credenciales de Intervals.icu']]){
-  const row=document.createElement('div'),flag=document.createElement('b')
-  row.textContent=label
-  flag.textContent=!hasWorker?'Sin comprobar':config.includes(key)?(key==='db'?'Vinculada':key==='google'?'Configurado':key==='session'?'Detectado':'Detectadas'):'Pendiente'
-  flag.className=config.includes(key)?'':'missing'
-  if(key==='db'&&dbCheck){
-   flag.textContent=dbCheck==='ok'?'Responde':'Sin respuesta'
-   if(dbCheck!=='ok')flag.className='missing'
-  }
-  row.append(flag);$('checklist').append(row)
- }
+ const noDest=!personal&&!connected&&!available.length
+ $('destTitle').hidden=noDest
+ $('noDest').hidden=!noDest||sitePreview||checking||serverError
 }
 function page(name){
  accountPage=name
  if(typeof history!=='undefined'&&routeName()!==name){
-  const dest=location.pathname+(name==='setup'?'#configuracion':name?'#conexiones':'')
+  const dest=location.pathname+(name?'#conexiones':'')
   if(!routeName()&&name)history.pushState({},'',dest)
   else history.replaceState({},'',dest)
  }
  $('linkMessage').textContent=''
  renderAccount()
- if(name)$(name==='setup'?'setupTitle':'connectionsTitle').focus()
+ if(name)$('connectionsTitle').focus()
  else $('status').focus({preventScroll:true})
  if(typeof window!=='undefined')window.scrollTo(0,0)
 }
 function openLogin(){page('account')}
 $('closeLogin').onclick=$('returnEditor').onclick=()=>page('')
-$('status').onclick=$('backAccount').onclick=openLogin
-$('adminLink').onclick=()=>{page('setup');if(!sitePreview)checkSession(true)}
-$('recheck').onclick=$('retryAccount').onclick=()=>checkSession(true)
+$('status').onclick=openLogin
+$('retryAccount').onclick=()=>checkSession(true)
 async function disconnect(revoke){
  if(accountChange||checking||busy||!sessionId)return
  accountChange=true
@@ -358,7 +402,7 @@ async function checkSession(revisit=false){
  let result='demo',nextSid='',nextProvider=''
  // WORKER_STATUS_START
  if(!sitePreview)try{
-  const res=await fetch('/api/status'+(accountPage==='setup'?'?check=1':''),{cache:'no-store'})
+  const res=await fetch('/api/status',{cache:'no-store'})
   result=await res.text()
   if(!res.ok||!['ok','off','demo'].includes(result))throw Error()
   nextSid=res.headers.get('X-Pista-Session')||''

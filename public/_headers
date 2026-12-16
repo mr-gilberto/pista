@@ -2,4 +2,4 @@
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   X-Content-Type-Options: nosniff
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/; style-src 'self' https://accounts.google.com/gsi/ 'unsafe-inline'; img-src 'self' data: https://*.googleusercontent.com https://accounts.google.com; base-uri 'none'; frame-ancestors 'none'; object-src 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/ https://apis.google.com https://accounts.google.com/gsi/client; frame-src https://garmin-3eda1.firebaseapp.com https://accounts.google.com/gsi/; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://garmin-3eda1.firebaseapp.com https://accounts.google.com/gsi/; style-src 'self' https://accounts.google.com/gsi/ 'unsafe-inline'; img-src 'self' data: https://*.googleusercontent.com https://accounts.google.com; base-uri 'none'; frame-ancestors 'none'; object-src 'none'

@@ -150,12 +150,12 @@ test('insert mixed block with separate transition and internal rest, cancel with
  assert.equal(block(2).w,1600)
  assert.equal(read('active'),1)
 })
-test('connection choices show setup in preview and correct provider in production',()=>{
+test('connection choices hide unavailable accounts in preview and correct provider in production',()=>{
  const {get,read}=editor()
  get('status').onclick()
  assert.equal(get('linkGarmin').hidden,true)
  assert.equal(get('linkIntervals').hidden,true)
- assert.equal(get('adminLink').hidden,false)
+ assert.equal(get('googleCard').hidden,true)
  read("hasWorker=online=true;available=['garmin','intervals'];openLogin()")
  assert.equal(get('linkGarmin').textContent,'Vincular Garmin')
  assert.equal(get('linkIntervals').textContent,'Vincular Intervals.icu')
@@ -213,9 +213,8 @@ test('settings and account share a tab without changing the workout',()=>{
  const draft=JSON.stringify(read('snapshot()'))
  get('status').onclick()
  assert.equal(get('planner').hidden,true)
- assert.equal(get('setup').hidden,true)
- get('adminLink').onclick()
- assert.equal(get('setup').hidden,false)
+ assert.equal(get('accountView').hidden,false)
+ assert.doesNotMatch(source,/adminLink/)
  get('closeLogin').onclick()
  assert.equal(get('planner').hidden,false)
  assert.equal(JSON.stringify(read('snapshot()')),draft)
@@ -246,7 +245,7 @@ test('production opens account settings only on demand, redirects in place and r
  assert.equal(start.get('planner').hidden,false)
  drag(start.row(0,1),36)
  start.get('status').onclick()
- assert.equal(start.get('adminLink').hidden,true)
+ assert.equal(start.get('linkIntervals').hidden,false)
  start.get('linkIntervals').onclick()
  assert.deepEqual(paths,['/api/login'])
  sid='connected-on-return';location.search='?auth=ok'
@@ -281,4 +280,20 @@ test('remembered Google identity can save favorites and cannot send without a de
  assert.equal(get('manageAccount').hidden,false)
  assert.equal(get('revokeOptions').hidden,true)
  assert.deepEqual(paths,['/api/status','/api/favorites','/api/favorites'])
+})
+test('Firebase sign in preserves draft, hides admin controls and returns to editor',async()=>{
+ let logged=false
+ const {get,read,row}=editor({location:{protocol:'https:',hostname:'pista.example',hash:'',search:''},fetch:async()=>new Response(logged?'ok':'off',{headers:{'X-Pista-Config':'google,firebase','X-Pista-Identity':logged?'google':'','X-Pista-Provider':logged?'google':'','X-Pista-Session':logged?'test':''}})})
+ await new Promise(r=>setImmediate(r))
+ drag(row(0,1),36)
+ const draft=JSON.stringify(read('snapshot()'))
+ read('firebaseModule={}').login=async remember=>{assert.equal(remember,true);logged=true}
+ get('status').onclick()
+ assert.equal(get('firebaseLogin').hidden,false)
+ get('remember').checked=true
+ await get('firebaseLogin').onclick()
+ assert.ok(logged)
+ assert.equal(get('planner').hidden,false)
+ assert.equal(JSON.stringify(read('snapshot()')),draft)
+ assert.equal(read('googleUser'),true)
 })

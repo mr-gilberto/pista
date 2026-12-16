@@ -216,3 +216,25 @@ test('signing out only clears the current browser, an outdated tab cannot sign a
  for(const value of signout.headers.getSetCookie())assert.match(value,/Max-Age=0/)
  assert.equal(network.mock.callCount(),1)
 })
+test('personal API key only works on loopback, validates and sends to own calendar',async t=>{
+ const env={PERSONAL:true,SESSION_SECRET:'r'.repeat(42)},origin='http://localhost:8743'
+ let cookie='',sid='',calls=0
+ const request=(path,data,host=origin)=>worker.fetch(new Request(host+'/api/'+path,{method:data?'POST':'GET',headers:{Origin:host,Cookie:cookie,'Content-Type':'application/json','X-Pista-Session':sid},body:JSON.stringify(data)}),env)
+ t.mock.method(globalThis,'fetch',async(url,opt)=>{
+  calls++
+  assert.equal(opt.headers.Authorization,'Basic '+btoa('API_KEY:test-personal'))
+  assert.equal(opt.redirect,'error')
+  return url.endsWith('/athlete/0')?Response.json({id:'i123'}):Response.json([{id:42}])
+ })
+ const key={key:'test-personal'}
+ assert.equal((await request('personal',key,'https://pista.example')).status,401)
+ assert.equal(calls,0)
+ const res=await request('personal',key)
+ cookie=res.headers.get('Set-Cookie').split(';')[0]
+ assert.doesNotMatch(cookie,/test-personal/)
+ sid=(await request('status')).headers.get('X-Pista-Session')
+ assert.ok(sid)
+ assert.equal((await request('send',{series,date:new Date().toISOString().slice(0,10),tz:'UTC'})).status,200)
+ assert.equal((await request('logout',{})).status,200)
+ assert.equal(calls,2)
+})
