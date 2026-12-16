@@ -360,3 +360,38 @@ test('A signed-in runner can enter private app credentials in Pista without putt
  assert.deepEqual(paths,['/api/login'])
  assert.doesNotMatch(store.get('draft'),/sample-secret/)
 })
+
+test('Setup links follow the selected provider and copying uses only its own callback',async()=>{
+ const copied=[]
+ const location={protocol:'https:',origin:'https://pista.example',hostname:'pista.example',hash:'#conexiones',pathname:'/'}
+ const navigator={clipboard:{writeText:async value=>copied.push(value)}}
+ const fetch=async path=>path==='/api/favorites'?Response.json([]):new Response('ok',{headers:{'X-Pista-Config':'google,db,session','X-Pista-Session':'test','X-Pista-Provider':'google','X-Pista-Identity':'google'}})
+ const {get,read}=editor({fetch,location,navigator})
+ await new Promise(r=>setImmediate(r))
+ const original=JSON.stringify(read('snapshot()'))
+ get('linkGarmin').onclick()
+ assert.equal(get('registerApp').href,'https://www.garmin.com/en-US/forms/StarterGarminConnectDeveloperAccess/')
+ assert.equal(get('manageApp').href,'https://developerportal.garmin.com/')
+ assert.equal(get('viaIntervals').hidden,false)
+ assert.equal(get('returnUri').hidden,true)
+ await get('copyUri').onclick()
+ assert.deepEqual(copied,[location.origin+'/api/garmin/callback'])
+ assert.equal(get('returnUri').hidden,false)
+ get('useIntervals').onclick()
+ assert.equal(get('registerApp').href,'https://intervals.icu/oauth/apply')
+ assert.equal(get('manageApp').href,'https://intervals.icu/settings/apps')
+ assert.equal(get('viaIntervals').hidden,true)
+ assert.equal(get('returnUri').hidden,true)
+ navigator.clipboard=undefined
+ await get('copyUri').onclick()
+ assert.equal(get('returnUri').hidden,false)
+ assert.equal(get('returnUri').textContent,location.origin+'/api/callback')
+ assert.match(get('copyUri').textContent,/Selecciona/)
+ assert.equal(JSON.stringify(read('snapshot()')),original)
+})
+test('Calendar links use the chosen provider and the Monday of the scheduled local week',()=>{
+ const {read}=editor()
+ assert.equal(read("calendarUrl('garmin','2027-01-03')"),'https://connect.garmin.com/modern/calendar')
+ assert.equal(read("calendarUrl('intervals','2027-01-03')"),'https://intervals.icu/?w=2026-12-28')
+ assert.equal(read("calendarUrl('intervals','2027-01-04')"),'https://intervals.icu/?w=2027-01-04')
+})

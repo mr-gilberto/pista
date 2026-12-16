@@ -161,6 +161,9 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #12
 }
 @media(max-width:370px){#builder #workChoices{grid-template-columns:repeat(4,1fr)}.bookends label{font-size:12px}#status{font-size:12px}}
 #receipt:not(:empty){background:#e7f1e6;padding:7px 10px;border-radius:9px;font-size:13px;line-height:1.35;margin-bottom:6px;max-height:68px;overflow:auto}
+#dock #receipt:has(a){max-height:none;padding-bottom:0}
+#receipt a{display:inline-flex;align-items:center;min-height:44px;font-weight:600;color:#185444}
+@media(max-width:760px){body:has(#receipt a){padding-bottom:calc(210px + env(safe-area-inset-bottom))}}
 #dock:has(#receipt:not(:empty)) #summary{font-size:12px;margin-bottom:4px}
 #builder .chips button.on,#builder .counter button:active{background:#193d30;color:#fff}
 #builder #restChoices,#builder #gapChoices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -200,14 +203,24 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #12
 #auth .provider.selected{border-color:#8fb779}
 #auth .provider.selected small{color:#235e34}
 #auth .provider .secondary{background:transparent;color:#315247;border:none;margin-top:4px}
-#auth #connectionForm{border-top:1px solid #dce1dc;margin-top:12px;padding-top:4px}
+#auth #connectionForm{border-top:1px solid #dce1dc;margin-top:12px;scroll-margin-top:12px}
+#auth .setupStep{margin-top:18px}
+#auth .setupStep h3{font-size:16px;display:flex;align-items:center;gap:8px;letter-spacing:-.2px;margin:0}
+#auth .setupStep h3 span{background:#e8f3dc;color:#234832;display:inline-grid;place-items:center;width:25px;height:25px;border-radius:50%;font-size:13px}
+#auth .setupStep p,#auth #viaIntervals p{margin:6px 0 10px}
+#auth .outbound:after{content:'↗';margin-left:7px;font-size:16px}
+#auth #viaIntervals{background:#f3f7ee;border-radius:12px;padding:12px;margin:12px 0}
+#auth #viaIntervals p{margin-top:0}
+#auth #viaIntervals .secondary{font-size:14px;margin-top:0}
+#auth #jumpToKeys{font-size:14px;text-decoration:underline;margin:0}
+#auth #copyUri{color:#24513e;background:#f2f6ef;border:1px solid #dae5d7;margin-top:8px;font-size:14px}
+#auth .calendarLink{display:flex;align-items:center;justify-content:center;min-height:44px;font-size:14px;font-weight:600}
 #connectionForm label{display:block;margin:14px 0;font-weight:600}
 #connectionForm input{font-weight:400}
-#connectionForm a{display:inline-block;padding:8px 0;font-weight:600}
-#connectionForm summary{padding:8px 0;color:#315247;font-size:14px}
+#connectionForm a{padding:8px;font-size:14px;text-align:center}
 #auth #connectionError{color:#8b2716}
 #connectionError:empty{display:none}
-#auth #returnUri{display:block;font:13px/1.5 monospace;overflow-wrap:anywhere;padding:10px;background:#f4f5f0;border-radius:10px;user-select:all}
+#auth #returnUri{display:block;font:13px/1.5 monospace;overflow-wrap:anywhere;padding:10px;background:#f4f5f0;border-radius:10px;user-select:all;margin-top:8px}
 #auth button:disabled{opacity:.55;cursor:default}
 body:has(#auth:not([hidden])){padding-bottom:0}
 @media(max-width:600px){#auth{padding-top:18px}#auth h1{margin-top:32px}#auth .accountHead strong{font-size:23px}}
@@ -251,6 +264,7 @@ body:has(#auth:not([hidden])){padding-bottom:0}
   <h1 id=connectionsTitle tabindex=-1>Inicia sesión</h1>
   <p id=info></p><button id=retryAccount hidden>Intentar de nuevo</button>
   <div id=accountHint hidden></div>
+  <p role=status id=linkMessage></p>
   <div hidden class=provider id=googleCard>
    <button id=firebaseLogin hidden>Continuar con Google</button><div id=googleButton></div>
    <label class=toggle id=rememberLabel><input type=checkbox id=remember checked> Recordarme</label>
@@ -263,6 +277,7 @@ body:has(#auth:not([hidden])){padding-bottom:0}
     <p>Envía tus entrenos directamente a Garmin.</p>
     <button class=on id=linkGarmin>Vincular Garmin</button>
     <button class=secondary id=garminKeys hidden>Editar claves</button>
+    <a class="calendarLink outbound" id=garminCalendar target=_blank rel="noopener noreferrer" hidden>Ver calendario de Garmin</a>
    </div>
    <div class=provider id=intervalsCard hidden>
     <div class=row><h2>Intervals.icu</h2><small id=intervalsState></small></div>
@@ -275,23 +290,37 @@ body:has(#auth:not([hidden])){padding-bottom:0}
     </form>
     <button class=on id=linkIntervals>Vincular Intervals.icu</button>
     <button class=secondary id=intervalsKeys hidden>Editar claves</button>
+    <a class="calendarLink outbound" id=intervalsCalendar target=_blank rel="noopener noreferrer" hidden>Ver calendario de Intervals.icu</a>
     <div id=bridgeSteps hidden>
-     <p>Si es tu primera vez, conecta tu reloj en Intervals.icu y activa <b>Upload planned workouts</b> para carrera.</p>
-     <a id=intervalsSettings class=accountLink href="https://intervals.icu/settings" rel=noreferrer>Configurar mi reloj</a>
+     <p>Para recibir los entrenos en tu reloj, abre <b>Garmin Connect</b> en los ajustes de Intervals.icu y activa <b>Upload planned workouts</b> para carrera.</p>
+     <a id=intervalsSettings class="accountLink outbound" href="https://intervals.icu/settings" target=_blank rel="noopener noreferrer">Abrir ajustes de Intervals.icu</a>
     </div>
    </div>
-   <form id=connectionForm hidden autocomplete=off>
-    <p id=keyHelp></p>
-    <label>ID de cliente<input id=clientId required maxlength=256 autocapitalize=none spellcheck=false autocomplete=off></label>
-    <label>Secreto de cliente<input id=clientSecret type=password required maxlength=512 autocomplete=new-password></label>
-    <details id=keyDetails>
-     <summary>¿Dónde consigo las claves?</summary>
+   <form id=connectionForm hidden autocomplete=off tabindex=-1>
+    <div id=viaIntervals hidden>
+     <p><b>¿Tienes una cuenta personal de Garmin?</b> En los ajustes de Intervals.icu, busca Garmin Connect y activa <b>Upload planned workouts</b> para carrera.</p>
+     <a class="accountLink outbound" id=connectWatch target=_blank rel="noopener noreferrer">Conectar reloj en Intervals.icu</a>
+     <button type=button class=secondary id=useIntervals>Vincular Intervals.icu con Pista</button>
+    </div>
+    <button type=button class=secondary id=jumpToKeys>Ya tengo las claves</button>
+    <div class=setupStep>
+     <h3><span>1</span><b id=setupTitle></b></h3>
      <p id=appInstructions></p>
-     <a id=registerApp target=_blank rel=noopener></a>
-     <p>Usa esta dirección de retorno al registrar tu aplicación.</p>
-     <code id=returnUri></code>
-     <button class=secondary id=copyUri type=button>Copiar dirección</button>
-    </details>
+     <a class="accountLink outbound" id=registerApp target=_blank rel="noopener noreferrer"></a>
+    </div>
+    <div class=setupStep>
+     <h3><span>2</span>Obtén tus claves</h3>
+     <p id=keyHelp></p>
+     <a class="accountLink outbound" id=manageApp target=_blank rel="noopener noreferrer"></a>
+     <button id=copyUri type=button aria-live=polite>Copiar dirección de retorno</button>
+     <code id=returnUri hidden></code>
+    </div>
+    <div class=setupStep>
+     <h3><span>3</span>Vuelve a Pista</h3>
+     <p>Pega las claves de la aplicación y autoriza el acceso. Pista las guardará cifradas en tu cuenta.</p>
+     <label>ID de cliente (Client ID)<input id=clientId required maxlength=256 autocapitalize=none spellcheck=false autocomplete=off></label>
+     <label>Secreto de cliente (Client Secret)<input id=clientSecret type=password required maxlength=512 autocomplete=new-password></label>
+    </div>
     <p id=connectionError role=alert></p>
     <button class=on id=saveKeys>Guardar y vincular</button>
     <button class=secondary type=button id=removeKeys hidden>Eliminar claves guardadas</button>
@@ -299,7 +328,6 @@ body:has(#auth:not([hidden])){padding-bottom:0}
    </form>
   </div>
   <p id=noDest hidden>El envío al reloj no está disponible por ahora.</p>
-  <p role=status id=linkMessage></p>
   <div id=manageAccount hidden>
    <button class=cta id=returnEditor>Continuar al entreno</button>
    <div id=revokeOptions hidden>

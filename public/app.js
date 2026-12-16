@@ -145,7 +145,19 @@ try{
  }
  note=payload.date+' · '+text
 }catch{note='Conexión interrumpida. Revisa el calendario de destino antes de repetir.'}
-finally{busy=false;refresh();if(sid===sessionId)$('receipt').textContent=note}
+finally{
+ busy=false;refresh()
+ if(sid===sessionId){
+  $('receipt').textContent=note
+  if(note){
+   const link=document.createElement('a')
+   link.href=calendarUrl(payload.provider,payload.date)
+   link.target='_blank';link.rel='noopener noreferrer'
+   link.textContent='Ver calendario de '+providerName(payload.provider)+' ↗'
+   $('receipt').append(document.createElement('br'),link)
+  }
+ }
+}
 }
 for(let m of ['free','speed','heart'])$(m).onclick=()=>{mode=m;refresh()}
 for(let [id,delta] of [['faster',-5],['slower',5]])$(id).onclick=()=>{$('pace').value=+$('pace').value+delta;refresh()}
@@ -191,6 +203,12 @@ let googleUser=false,provider='',available=[],config=[],hasWorker=false,serverEr
 let linkedAccounts=[],customKeys=[],keyRoute=''
 const canConfigure=()=>googleUser&&config.includes('session')&&config.includes('db')
 const providerName=route=>route==='garmin'?'Garmin Connect':'Intervals.icu'
+function calendarUrl(route,date){
+ if(route==='garmin')return 'https://connect.garmin.com/modern/calendar'
+ const monday=new Date(date+'T00:00:00Z')
+ monday.setUTCDate(monday.getUTCDate()-(monday.getUTCDay()+6)%7)
+ return 'https://intervals.icu/?w='+monday.toISOString().slice(0,10)
+}
 let accountPage='',checking=false,accountChange=false,dbCheck=''
 const sitePreview=location.protocol==='file:'||location.hostname?.endsWith('.chatgpt.site')
 const routeName=()=>['#configuracion','#conexiones'].includes(location.hash)?'account':''
@@ -207,7 +225,7 @@ function clearPersonal(){
  closeKeys()
  sessionId='';provider='';connected=false;fav=[]
  for(const id of ['timer','builder'])if($(id).open)$(id).close()
- try{sessionStorage.removeItem('draft');sessionStorage.removeItem('pista-return')}catch{}
+ try{sessionStorage.removeItem('draft')}catch{}
  draftBlock=null;latest=null;checkpoints=[];tab=0;selected=0;mixed=true;expanded=false;chosenTemplate=0
  $('receipt').textContent='';$('linkMessage').textContent=''
  $('library').open=false;$('advanced').open=false
@@ -231,24 +249,49 @@ function showKeys(route){
  if(!canConfigure()||accountChange||checking||busy||serverError)return
  closeKeys()
  keyRoute=route
- const direct=route==='garmin',label=providerName(route)
- $('keyHelp').textContent='Ingresa las claves de tu aplicación de '+label+'. Se guardarán cifradas en tu cuenta de Pista.'
- $('appInstructions').textContent=direct?'Solicita acceso a Training API con permiso para publicar entrenos. La clave personal de Garmin solo permite leer datos.':'Registra una aplicación con permiso para escribir en el calendario. Usa las credenciales de la aplicación, nunca tu clave personal.'
- $('registerApp').href=direct?'https://developer.garmin.com/gc-developer-program/overview/':'https://intervals.icu/oauth/apply'
- $('registerApp').textContent='Abrir '+label
+ const direct=route==='garmin'
+ $('viaIntervals').hidden=!direct
+ $('connectWatch').href=$('intervalsSettings').href
+ $('useIntervals').hidden=linkedAccounts.includes('intervals')
+ $('jumpToKeys').textContent='Ya tengo las claves de '+providerName(route)
+ $('setupTitle').textContent=direct?'Solicita acceso directo':'Registra tu aplicación'
+ $('appInstructions').textContent=direct?'Si tu organización administra una aplicación, solicita acceso a Training API. Si ya lo tienes, sigue al paso 2.':'Inicia sesión y pide permiso para escribir en el calendario. Si ya registraste la aplicación, sigue al paso 2.'
+ $('registerApp').href=direct?'https://www.garmin.com/en-US/forms/StarterGarminConnectDeveloperAccess/':'https://intervals.icu/oauth/apply'
+ $('registerApp').textContent=direct?'Solicitar acceso a Garmin':'Registrar en Intervals.icu'
+ $('keyHelp').textContent=direct?'En el portal, abre tu aplicación. Pega la dirección de retorno de Pista en Redirect URI y copia las dos claves.':'En Mis aplicaciones, toca Manage App. Pega la dirección de retorno de Pista en Redirect URI. Si ves Pending, espera la aprobación.'
+ $('manageApp').href=direct?'https://developerportal.garmin.com/':'https://intervals.icu/settings/apps'
+ $('manageApp').textContent=direct?'Abrir portal de Garmin':'Abrir mis aplicaciones'
  $('returnUri').textContent=location.origin+(direct?'/api/garmin/callback':'/api/callback')
- $('copyUri').textContent='Copiar dirección'
- $('keyDetails').open=false
+ $('returnUri').hidden=true
+ $('copyUri').textContent='Copiar dirección de retorno'
  $('removeKeys').hidden=!customKeys.includes(route)
  $(route+'Card').append($('connectionForm'))
  $('connectionForm').hidden=false
  $('linkMessage').textContent=''
  renderAccount()
- $('clientId').focus()
+ $('connectionForm').focus({preventScroll:true})
+ $('connectionForm').scrollIntoView({block:'start'})
+}
+$('jumpToKeys').onclick=()=>{
+ $('clientId').focus({preventScroll:true})
+ $('clientId').scrollIntoView({block:'center'})
+}
+$('useIntervals').onclick=()=>{
+ if(busy||checking||accountChange||serverError)return
+ closeKeys()
+ renderAccount()
+ if(available.includes('intervals'))connect('intervals')
+ else showKeys('intervals')
 }
 $('copyUri').onclick=async()=>{
- try{await navigator.clipboard.writeText($('returnUri').textContent);$('copyUri').textContent='Dirección copiada'}
- catch{$('copyUri').textContent='Selecciona y copia la dirección de arriba'}
+ const route=keyRoute
+ $('returnUri').hidden=false
+ try{
+  await navigator.clipboard.writeText($('returnUri').textContent)
+  if(route===keyRoute)$('copyUri').textContent='Dirección copiada'
+ }catch{
+  if(route===keyRoute)$('copyUri').textContent='Selecciona y copia la dirección de abajo'
+ }
 }
 $('cancelKeys').onclick=()=>{closeKeys();renderAccount()}
 async function changeConnection(action,route){
@@ -413,7 +456,7 @@ function renderAccount(){
  if(!accountPage||connected)$('personalKey').value=''
  $('star').hidden=personal
  if(!accountPage||!googleUser||serverError)closeKeys()
- for(const id of ['saveKeys','removeKeys','cancelKeys'])$(id).disabled=accountChange||checking
+ for(const id of ['saveKeys','removeKeys','cancelKeys','useIntervals'])$(id).disabled=accountChange||checking
  for(const [route,label,id] of [['garmin','Garmin','linkGarmin'],['intervals','Intervals.icu','linkIntervals']]){
   const active=connected&&provider===route,linked=active||linkedAccounts.includes(route),ready=available.includes(route)
   const personalRoute=personal&&route==='intervals'
@@ -430,8 +473,11 @@ function renderAccount(){
   keys.disabled=btn.disabled
   keys.textContent=customKeys.includes(route)?'Editar claves':'Usar mis propias claves'
   keys.onclick=()=>showKeys(route)
+  const calendarLink=$(route+'Calendar')
+  calendarLink.hidden=!linked
+  if(linked)calendarLink.href=calendarUrl(route,iso(dates[selected]))
  }
- $('bridgeSteps').hidden=!(connected&&provider==='intervals')
+ $('bridgeSteps').hidden=!(connected&&provider==='intervals'||linkedAccounts.includes('intervals'))
  $('manageAccount').hidden=!sessionId
  $('returnEditor').textContent=connected?'Volver al entreno':'Continuar al entreno'
  $('revokeOptions').hidden=!connected||personal
@@ -481,18 +527,13 @@ async function disconnect(revoke){
 }
 $('logout').onclick=()=>disconnect(true)
 $('signout').onclick=()=>disconnect(false)
-$('intervalsSettings').onclick=()=>{
- try{
-  if(!$('send').disabled)sessionStorage.setItem('pista-return',JSON.stringify({sid:sessionId,series:snapshot(),date:iso(dates[selected]),active,at:Date.now()}))
- }catch{}
-}
 $('export').onclick=()=>{if($('send').disabled)return;download()}
 const channel=typeof BroadcastChannel!=='undefined'&&!sitePreview?new BroadcastChannel('pista-session'):null
 function notifyTabs(){channel?.postMessage('changed')}
 if(channel)channel.onmessage=()=>checkSession(true)
 if(typeof window!=='undefined'){
  window.addEventListener('hashchange',()=>page(routeName()))
- window.addEventListener('pageshow',e=>{if(e.persisted){try{sessionStorage.removeItem('pista-return')}catch{};checkSession(true)}})
+ window.addEventListener('pageshow',e=>{if(e.persisted)checkSession(true)})
  window.addEventListener('focus',()=>{if(!sitePreview&&!accountChange)checkSession(true)})
 }
 async function checkSession(revisit=false){
@@ -538,19 +579,6 @@ async function start(){
   let guest=false
   try{guest=sessionStorage.getItem('pista-guest')==='1'}catch{}
   if(config.includes('google')&&!sessionId&&!guest&&!accountPage){openLogin();return}
-  if(accountPage==='account'){
-   try{
-    const raw=sessionStorage.getItem('pista-return')
-    sessionStorage.removeItem('pista-return')
-    if(raw){
-     const draft=JSON.parse(raw)
-     const i=dates.findIndex(d=>iso(d)===draft.date)
-     if(i>=0&&draft.sid===sessionId&&Date.now()-draft.at<600000){
-      selected=i;calendar();latest=null;checkpoints=[];load(draft.series,draft.active)
-      }
-    }
-   }catch{}
-  }
   return
  }
  history.replaceState({},'','/')
