@@ -1,0 +1,65 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import worker,{event} from './worker.mjs'
+const series={n:10,u:'m',w:400,t:400,r:'s',a:90,h:10,c:5,kind:'recovery',z:0,pace:300,margin:10}
+const body={series,date:'2026-12-15',tz:'America/Mexico_City'}
+const now=new Date('2026-12-16T02:00:00Z')
+test('Pista: fecha local y siete días',()=>{
+ for(let i=15;i<22;i++)assert.ok(event({...body,date:'2026-12-'+i},now))
+ for(let i of [14,22])assert.throws(()=>event({...body,date:'2026-12-'+i},now))
+})
+test('Diez esfuerzos, nueve descansos, ritmo y enfriamiento',()=>{
+ const lines=event(body,now).description.split('\n')
+ assert.equal(lines.filter(l=>l==='- Run 400mtr 5:10-4:50/km Pace').length,10)
+ assert.equal(lines.filter(l=>l==='- Recovery 90s').length,9)
+ assert.equal(lines.at(-1),'- Cooldown 5m')
+ assert.match(lines.at(-2),/Run/)
+})
+test('Vueltas, LAP, zonas y límites',()=>{
+ const make=extra=>event({...body,series:{...series,...extra}},now).description
+ assert.match(make({u:'v',w:2,t:400}),/800mtr/)
+ assert.match(make({u:'l',pace:undefined,z:3}),/Press lap Run 1m Z3 HR/)
+ assert.doesNotMatch(make({n:1}),/Recovery/)
+ assert.doesNotMatch(make({r:'x'}),/Recovery/)
+ for(let bad of [{n:41},{z:1},{pace:0},{w:-1},{r:'foo'}])assert.throws(()=>make(bad))
+})
+test('Autorización simulada, cuenta propia, reintento y desconexión',async t=>{
+ const base='https://pista.example',env={INTERVALS_CLIENT_ID:'id',INTERVALS_CLIENT_SECRET:'secret',SESSION_SECRET:'x'.repeat(32)}
+ const session={}
+ const call=async(path,post,origin=base)=>{
+ const headers={Cookie:Object.entries(session).map(([k,v])=>k+'='+v).join('; '),Origin:origin,'Content-Type':'application/json'}
+ const response=await worker.fetch(new Request(base+'/api/'+path,{headers,method:post?'POST':'GET',body:post?JSON.stringify(post):undefined}),env)
+ for(const c of response.headers.getSetCookie()){const [k,v]=c.split(';')[0].split('=');session[k]=v}
+ return response}
+ const events=[]
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+ if(url.endsWith('/token'))return Response.json({scope:'CALENDAR:WRITE',access_token:'private-token'})
+ assert.match(url,/athlete\/0\/events\/bulk/);assert.equal(opts.headers.Authorization,'Bearer private-token')
+ events.push(JSON.parse(opts.body)[0]);return Response.json([{id:123}])
+ })
+ assert.equal((await call('send',body)).status,401)
+ assert.equal((await call('send',body,'https://foreign.example')).status,403)
+ await call('login')
+ assert.equal((await call('callback?code=1&state=bad')).headers.get('Location'),'/?auth=error')
+ const state=new URL((await call('login')).headers.get('Location')).searchParams.get('state')
+ await call('callback?code=abc&state='+state)
+ assert.equal(await (await call('status')).text(),'ok')
+ assert.ok(!session['__Host-pista'].includes('private-token'))
+ const current={...body,date:new Date().toISOString().slice(0,10),tz:'UTC'}
+ for(let i=0;i<2;i++)assert.equal((await call('send',current)).status,200)
+ assert.equal(events[0].external_id,events[1].external_id)
+ await call('logout',{})
+ assert.equal((await call('send',current)).status,401)
+})
+test('Referencia Garmin FIT Java SDK CreateRun800RepeatWorkout: 5 x 800 m Z4 y 5 recuperaciones de 200 m',()=>{
+ const p={...series,n:5,w:800,a:200,r:'m',z:4,pace:undefined,last:true}
+ const lines=event({...body,series:p},now).description.split('\n')
+ assert.deepEqual(lines.slice(1,-1),Array(5).fill(['- Run 800mtr Z4 HR','- Recovery 200mtr']).flat())
+})
+test('El orden manual llega al calendario y rechaza pasos duplicados',()=>{
+ const p={...series,n:2,order:['h','w0','w1','a0','c']}
+ const make=()=>event({...body,series:p},now).description.split('\n')
+ assert.equal(make()[3],'- Recovery 90s')
+ p.order[2]='w0'
+ assert.throws(make)
+})

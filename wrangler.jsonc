@@ -1,0 +1,6 @@
+{
+ "name":"pista",
+ "main":"worker.mjs",
+ "compatibility_date":"2026-05-01",
+ "assets":{"directory":"./public","binding":"ASSETS","run_worker_first":["/api/*"]}
+}

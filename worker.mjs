@@ -1,0 +1,99 @@
+const enc=new TextEncoder()
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)))
+const hash=x=>crypto.subtle.digest('SHA-256',enc.encode(x))
+const clock=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
+function requireValue(v){if(!v)throw Error('invalid')}
+export function event({date,series:p,tz='America/Mexico_City'},now=new Date()){
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:tz}).format(now)
+ requireValue(/^\d{4}-\d\d-\d\d$/.test(date)&&new Date(date).toISOString().slice(0,10)===date&&date>=today&&Date.parse(date)-Date.parse(today)<7*86400000)
+ const {n,u,w,t,h,c,r,a,kind,z,pace,margin}=p
+ const between=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max
+ requireValue(between(n,1,40)&&between(h,0,180)&&between(c,0,180)&&between(t,1,10000)&&between(z,0,5))
+ requireValue(['m','s','v','l'].includes(u)&&['s','m','l','x'].includes(r)&&['rest','recovery'].includes(kind))
+ requireValue(u==='l'||between(w,1,100000))
+ requireValue(n===1||['x','l'].includes(r)||between(a,1,100000))
+ requireValue(pace===undefined||(!z&&between(pace,90,1200)&&[5,10,15,30].includes(margin)))
+ const target=pace?' '+clock(pace+margin)+'-'+clock(pace-margin)+'/km Pace':z?' Z'+z+' HR':''
+ const step=(label,unit,x)=>'- '+(unit==='l'?'Press lap ':'')+label+' '+(unit==='l'?'1m':unit==='s'?x+'s':(unit==='v'?x*t:x)+'mtr')
+ requireValue(p.last===undefined||typeof p.last==='boolean')
+ const lines=[],ids=[]
+ if(h)ids.push('h')
+ for(let i=0;i<n;i++){
+  ids.push('w'+i)
+  if(r!=='x'&&(i<n-1||(p.last&&n>1)))ids.push('a'+i)
+ }
+ if(c)ids.push('c')
+ if(h)lines.push('- Warmup '+h+'m')
+ for(let i=0;i<n;i++){
+   lines.push(step('Run',u,w)+target)
+   if((i<n-1||(p.last&&n>1))&&r!=='x')lines.push(step(kind==='rest'?'Rest':'Recovery',r,a))
+ }
+ if(c)lines.push('- Cooldown '+c+'m')
+ const sequence=p.order??ids
+ requireValue(Array.isArray(sequence)&&sequence.length===ids.length&&new Set(sequence).size===ids.length&&sequence.every(id=>ids.includes(id)))
+ const label=u==='l'?'LAP':u==='s'?clock(w):u==='v'?w*t+' m':w+' m'
+ return {category:'WORKOUT',type:'Run',start_date_local:date+'T00:00:00',name:n+' × '+label,description:sequence.map(id=>lines[ids.indexOf(id)]).join('\n')}
+}
+async function sessionKey(env){
+ return crypto.subtle.importKey('raw',await hash(env.SESSION_SECRET),'AES-GCM',false,['encrypt','decrypt'])
+}
+async function seal(env,obj,ttl){
+ const iv=crypto.getRandomValues(new Uint8Array(12))
+ const data=enc.encode(JSON.stringify({...obj,expires:Date.now()+ttl*1000}))
+ const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv},await sessionKey(env),data)
+ return b64([...iv,...new Uint8Array(bytes)])
+}
+async function unseal(env,raw){
+ try{
+  const b=Uint8Array.from(atob(raw.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
+  const obj=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},await sessionKey(env),b.slice(12))))
+  if(obj.expires>Date.now())return obj
+ }catch{}
+ return {}
+}
+export default {async fetch(req,env){
+ const url=new URL(req.url),path=url.pathname
+ if(!path.startsWith('/api/'))return env.ASSETS.fetch(req)
+ const headers=new Headers({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Type':'text/plain; charset=utf-8'})
+ const reply=(text,status=200)=>new Response(text,{status,headers})
+ const redirect=to=>{headers.set('Location',to);return reply('',303)}
+ const cookie=(name,value,ttl)=>headers.append('Set-Cookie','__Host-'+name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+ttl)
+ const read=name=>unseal(env,(req.headers.get('Cookie')||'').split(/; */).find(x=>x.startsWith('__Host-'+name+'='))?.split('=')[1])
+ const ready=!!(env.INTERVALS_CLIENT_ID&&env.INTERVALS_CLIENT_SECRET&&env.SESSION_SECRET?.length>=32)
+ if(!ready)return path==='/api/status'?reply('demo'):reply('Falta configurar Intervals.icu',503)
+ try{
+ if(path==='/api/login'&&req.method==='GET'){
+  const state=random(),verifier=random()
+  cookie('flow',await seal(env,{state,verifier},600),600)
+  const params=new URLSearchParams({client_id:env.INTERVALS_CLIENT_ID,redirect_uri:url.origin+'/api/callback',scope:'CALENDAR:WRITE',state,code_challenge:b64(await hash(verifier)),code_challenge_method:'S256'})
+  return redirect('https://intervals.icu/oauth/authorize?'+params)
+ }
+ if(path==='/api/callback'&&req.method==='GET'){
+  const flow=await read('flow'),code=url.searchParams.get('code')
+  cookie('flow','',0)
+  if(!code||!flow.state||flow.state!==url.searchParams.get('state'))return redirect('/?auth=error')
+  const res=await fetch('https://intervals.icu/api/oauth/token',{method:'POST',body:new URLSearchParams({client_id:env.INTERVALS_CLIENT_ID,client_secret:env.INTERVALS_CLIENT_SECRET,code,code_verifier:flow.verifier})})
+  if(!res.ok)return redirect('/?auth=error')
+  const info=await res.json()
+  if(!info.access_token||!String(info.scope).split(/[, ]+/).includes('CALENDAR:WRITE'))return redirect('/?auth=error')
+  cookie('pista',await seal(env,{token:info.access_token},604800),604800)
+  return redirect('/?auth=ok')
+ }
+ const session=await read('pista')
+ if(path==='/api/status')return reply(session.token?'ok':'off')
+ if(req.method!=='POST'||req.headers.get('Origin')!==url.origin||req.headers.get('Content-Type')!=='application/json')return reply('Solicitud inválida',403)
+ if(path==='/api/logout'){cookie('pista','',0);return reply('ok')}
+ if(path!=='/api/send')return reply('Ruta desconocida',404)
+ if(!session.token)return reply('Vuelve a conectar Intervals.icu.',401)
+ let workout
+ try{const text=await req.text();requireValue(text.length<4096);workout=event(JSON.parse(text))}catch{return reply('Revisa la fecha y los valores del entrenamiento.',400)}
+ workout.external_id='pista-'+b64(await hash(JSON.stringify(workout))).slice(0,24)
+ const result=await fetch('https://intervals.icu/api/v1/athlete/0/events/bulk?upsert=true',{method:'POST',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},body:JSON.stringify([workout])})
+ if([401,403].includes(result.status)){cookie('pista','',0);return reply('Reconecta Intervals.icu y permite modificar el calendario.',401)}
+ if(!result.ok)return reply('Intervals.icu rechazó el envío. Revisa tu calendario.',502)
+ const saved=await result.json()
+ if(!Array.isArray(saved)||!saved[0]?.id)return reply('Sin confirmación. Revisa el calendario de Intervals.icu.',502)
+ return reply('Programado en Intervals.icu. Comprueba la sincronización en Garmin Connect.')
+ }catch{return path==='/api/callback'?redirect('/?auth=error'):reply('Sin confirmación del servicio. Revisa tu calendario.',502)}
+}}
