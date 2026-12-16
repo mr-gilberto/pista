@@ -186,23 +186,12 @@ function adjust(k,origin,delta){
  refresh()
 }
 function scrub(el,k){
- let gesture=null
- el.onpointerdown=e=>{
-  if(!e.isPrimary||e.button!==0)return
-  el.setPointerCapture(e.pointerId)
-  gesture={start:e.clientX,v:get()[k],moved:false}
- }
- el.onpointermove=e=>{
-  if(!gesture||!e.isPrimary)return
-  let delta=Math.round((e.clientX-gesture.start)/10)
-  if(delta||gesture.moved){gesture.moved=true;adjust(k,gesture.v,delta)}
- }
- el.onpointercancel=()=>{if(gesture)adjust(k,gesture.v,0);gesture=null}
- el.onpointerup=()=>{el.dataset.drag=gesture?.moved?'1':'0';gesture=null}
- el.onclick=e=>{
-  if(el.dataset.drag==='1'&&e.detail){el.dataset.drag='0';return}
-  if($(k).readOnly)timer(k);else{$(k).focus();$(k).select()}
- }
+ slide(el,()=>get()[k],v=>{
+  const u=k==='w'?$('u').value:k==='a'?$('r').value:null
+  el.querySelector('b').textContent=u?val(v,u):v+' min'
+ },v=>adjust(k,v,0),()=>stepFor(k==='w'?$('u').value:k==='a'?$('r').value:null),
+ ['h','c'].includes(k)?0:1,()=>['h','c'].includes(k)?180:$(k).readOnly?59999:100000)
+ el.onclick=()=>{if($(k).readOnly)timer(k);else{$(k).focus();$(k).select()}}
  el.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();adjust(k,get()[k],e.key==='ArrowLeft'?-1:1)}}
 }
 for(const k of ['h','w','a','c']){
@@ -236,24 +225,7 @@ function renderSegments(p,ok){
   row.append(handle,document.createTextNode((i+1)+'. '+titles[k]))
   const b=document.createElement('b');b.textContent=labels[k];row.append(b);box.append(row)
   handle.onkeydown=e=>{if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();moveSegment(ids,i,i+(e.key==='ArrowUp'?-1:1))}}
-  let start=null,to=i
-  handle.onpointerdown=e=>{
-   if(!e.isPrimary||e.button!==0)return
-   handle.setPointerCapture(e.pointerId);start=e.clientY+box.scrollTop;row.classList.add('active')
-  }
-  handle.onpointermove=e=>{
-   if(start===null)return
-   const rect=box.getBoundingClientRect()
-   if(e.clientY<rect.top+26)box.scrollTop-=12
-   if(e.clientY>rect.bottom-26)box.scrollTop+=12
-   const dy=e.clientY+box.scrollTop-start
-   row.style.transform='translateY('+dy+'px)'
-   box.children[to].classList.remove('over')
-   to=Math.max(0,Math.min(ids.length-1,i+Math.round(dy/row.offsetHeight)))
-   box.children[to].classList.add('over')
-  }
-  handle.onpointerup=()=>{if(start===null)return;start=null;if(to===i)refresh();else moveSegment(ids,i,to)}
-  handle.onpointercancel=()=>{start=null;refresh()}
+  sortable(handle,row,box,i,j=>moveSegment(ids,i,j))
  })
  box.scrollTop=prev
 }
@@ -293,7 +265,7 @@ graph.onpointerup=()=>{
  if(from!==to)order=relocate(ids,from,to)
  refresh()
 }
-graph.onpointercancel=()=>{moving=null;refresh()}
+graph.onpointercancel=graph.onlostpointercapture=()=>{if(moving){moving=null;refresh()}}
 
 
 const block=(n,w,a=120,u='m',gap=a)=>({n,u,w,r:'s',a,t:400,h:0,c:0,kind:'recovery',z:0,gap})
@@ -346,6 +318,9 @@ function change(fn){
   if(b.order){b.order=b.order.filter(id=>id!=='h'&&id!=='c');if(!validOrder(b.order,canonical(b)))delete b.order}
  }
  showBlock()
+ const box=$('blockRows'),r=box.children[active].getBoundingClientRect(),view=box.getBoundingClientRect()
+ if(r.bottom>view.bottom)box.scrollTop+=r.bottom-view.bottom
+ else if(r.top<view.top)box.scrollTop+=r.top-view.top
 }
 function paint(){
  const multi=blocks.length>1
@@ -359,7 +334,8 @@ function paint(){
  $('addBlock').disabled=$('copyBlock').disabled=blocks.length>=12
  $('prevBlock').disabled=active===0;$('nextBlock').disabled=active===blocks.length-1
  $('blockNumber').textContent=multi?'Editando bloque '+(active+1)+' de '+blocks.length:'Bloque de series'
- $('blockRows').replaceChildren()
+ const rows=$('blockRows'),scroll=rows.scrollTop
+ rows.replaceChildren()
  let meters=0,seconds=0,lap=0,rests=0,pauses=0
  all.forEach((b,i)=>{
   if(b.u==='m'||b.u==='v')meters+=b.n*b.w*(b.u==='v'?b.t:1)
@@ -370,20 +346,11 @@ function paint(){
   else if(count)pauses+=count
   if(i<all.length-1)rests+=b.gap
   const row=document.createElement('div');row.className='planrow'+(i===active?' chosen':'')
-  const btn=document.createElement('button');btn.type='button'
-  const title=document.createElement('b');title.textContent=name(b)
-  const info=document.createElement('small');info.textContent=(count?count+' × '+val(b.a,b.r)+(b.kind==='rest'?' descanso':' trote'):'Sin pausa interna')+(b.pace?' · '+clock(b.pace)+'/km':b.z?' · Z'+b.z:'')
-  btn.append(title,info);btn.onclick=()=>{if(keep()){active=i;showBlock()}}
-  row.append(btn)
-  let gap
-  if(i<all.length-1){
-   gap=document.createElement('button');gap.className='gapBtn';gap.type='button';gap.textContent='Después ↓ '+formatGap(b.gap)
-   gap.onclick=()=>{gapIndex=i;timerGap(b.gap)}
-   row.append(gap)
-  }
-  bindRow(row,btn,gap,b,i);$('blockRows').append(row)
+  bindRow(row,b,i)
+  rows.append(row)
  })
- $('blockRows').hidden=!multi
+ rows.hidden=false
+ rows.scrollTop=scroll
  const volume=[meters?(meters/1000).toLocaleString('es-MX')+' km':'',seconds?clock(seconds)+' min':'',lap?lap+' LAP':''].filter(Boolean).join(' + ')
  $('whole').textContent=multi?volume+' de esfuerzo'+(rests?' · '+clock(rests)+' de pausas por tiempo':'')+(pauses?' · '+pauses+' pausas adicionales':''):''
  $('whole').hidden=!multi
@@ -418,60 +385,155 @@ function timerGap(v,type='gap'){
 $('warmUp').onclick=()=>timerGap(warm*60,'warm')
 $('coolDown').onclick=()=>timerGap(cool*60,'cool')
 
-function slide(el,readValue,render,commit,step=1,min=0,max=180,pixels=10){
- let start=null,origin=0,final=0,suppress=false
+function stepFor(unit){return unit==='m'?50:unit==='s'?5:1}
+function slide(el,readValue,render,commit,step=1,min=0,max=180,pixels=12){
+ let g,suppress=false
+ const resolve=x=>typeof x==='function'?x():x
  el.onpointerdown=e=>{
-  if(!e.isPrimary||e.button!==0||busy)return
-  el.setPointerCapture(e.pointerId);start=e.clientX;origin=final=readValue();suppress=false
+  if(!e.isPrimary||e.button!==0||busy||g)return
+  suppress=false
+  const capture=el.id==='days'?e.target:el
+  capture.setPointerCapture(e.pointerId)
+  const v=readValue()
+  g={id:e.pointerId,x:e.clientX,y:e.clientY,v,final:v}
  }
- el.onpointermove=e=>{
-  if(start===null||!e.isPrimary)return
-  const delta=e.clientX-start
-  if(Math.abs(delta)<7&&!suppress)return
-  suppress=true;final=Math.min(max,Math.max(min,origin+Math.round(delta/pixels)*step))
-  render(final)
+ function update(e){
+  if(!g||e.pointerId!==g.id)return
+  const dx=e.clientX-g.x,dy=e.clientY-g.y
+  if(!g.drag){
+   if(Math.abs(dy)>7&&Math.abs(dy)>Math.abs(dx)){g=null;suppress=true;return}
+   if(Math.abs(dx)<(el.id==='days'?resolve(pixels)/2:8))return
+   g.drag=suppress=true
+   el.classList.add('sliding')
+  }
+  const count=el.id==='days'?Math.round(Math.abs(dx)/resolve(pixels)):Math.floor((Math.abs(dx)-8)/resolve(pixels))+1
+  g.final=Math.min(resolve(max),Math.max(min,g.v+Math.sign(dx)*count*resolve(step)))
+  render(g.final)
  }
- el.onpointercancel=()=>{if(start!==null)render(origin);start=null}
- el.onpointerup=()=>{if(start!==null&&suppress)commit(final);start=null}
+ el.onpointermove=update
+ el.onpointercancel=el.onlostpointercapture=e=>{
+  if(!g||g.id!==e.pointerId)return
+  const prev=g;g=null;el.classList.remove('sliding')
+  if(prev.drag)render(prev.v)
+ }
+ el.onpointerup=e=>{
+  update(e)
+  if(!g||g.id!==e.pointerId)return
+  const prev=g;g=null;el.classList.remove('sliding')
+  if(prev.drag&&prev.final!==prev.v)commit(prev.final)
+ }
  el.addEventListener('click',e=>{if(suppress&&e.detail){e.preventDefault();e.stopImmediatePropagation();suppress=false}},true)
 }
-function bindRow(row,btn,gap,b,i){
- const handle=document.createElement('button')
- handle.type='button';handle.className='grip';handle.textContent='⠿'
- handle.setAttribute('aria-label','Arrastrar bloque '+(i+1))
- row.prepend(handle)
- let start=null,to=i
- const box=$('blockRows')
+function sortable(handle,row,box,i,move,tap){
+ let g,frame
+ function locate(){
+  if(!g||!row.isConnected)return
+  const dy=g.y-g.start+box.scrollTop-g.scroll
+  row.style.transform='translateY('+dy+'px)'
+  const center=g.centers[i]+dy
+  g.to=g.centers.reduce((best,y,j)=>Math.abs(y-center)<Math.abs(g.centers[best]-center)?j:best,i)
+  Array.from(box.children).forEach((item,j)=>{
+   item.style.transform=j===i?row.style.transform:
+    j>i&&j<=g.to?'translateY(-'+g.height+'px)':j<i&&j>=g.to?'translateY('+g.height+'px)':''
+  })
+ }
+ function tick(){
+  if(!g||!row.isConnected)return
+  const r=box.getBoundingClientRect()
+  const edge=Math.min(r.bottom,$('dock').getBoundingClientRect().top>r.top?$('dock').getBoundingClientRect().top:innerHeight,innerHeight)
+  const speed=g.y<Math.max(0,r.top)+32?-7:g.y>edge-32?7:0
+  if(speed){box.scrollTop+=speed;locate()}
+  frame=requestAnimationFrame(tick)
+ }
  handle.onpointerdown=e=>{
-  if(!e.isPrimary||e.button!==0||busy)return
-  handle.setPointerCapture(e.pointerId);start=e.clientY;row.classList.add('lift')
+  if(!e.isPrimary||e.button!==0||busy||g)return
+  handle.setPointerCapture(e.pointerId)
+  const rects=Array.from(box.children,x=>x.getBoundingClientRect())
+  g={id:e.pointerId,start:e.clientY,y:e.clientY,to:i,scroll:box.scrollTop,
+   centers:rects.map(r=>r.top+r.height/2),height:row.offsetHeight+(rects[1]?rects[1].top-rects[0].bottom:0)}
  }
  handle.onpointermove=e=>{
-  if(start===null)return
-  const delta=e.clientY-start
-  row.style.transform='translateY('+delta+'px)'
-  box.children[to].classList.remove('drop')
-  to=Math.min(blocks.length-1,Math.max(0,i+Math.round(delta/(row.offsetHeight+5))))
-  box.children[to].classList.add('drop')
+  if(!g||e.pointerId!==g.id)return
+  g.y=e.clientY
+  if(!g.drag){
+   if(Math.abs(g.y-g.start)<6)return
+   g.drag=true;row.classList.add('lift');tick()
+  }
+  locate()
  }
- handle.onpointercancel=()=>{start=null;refresh()}
- handle.onpointerup=()=>{
-  if(start===null)return
-  start=null
-  if(to!==i&&keep())change(()=>{blocks=relocate(blocks,i,to);active=to})
-  else refresh()
+ function end(e,apply){
+  if(!g||e.pointerId!==g.id)return
+  cancelAnimationFrame(frame)
+  const prev=g;g=null
+  row.classList.remove('lift')
+  for(const item of box.children)item.style.transform=''
+  if(!apply){box.scrollTop=prev.scroll;return}
+  if(prev.to!==i)move(prev.to)
+  else if(!prev.drag)tap?.()
  }
- handle.onclick=()=>{if(start===null&&to===i)btn.click()}
- slide(btn,()=>b.n,x=>btn.querySelector('b').textContent=name({...b,n:x}),x=>{
-  change(()=>{active=i;blocks[i].n=x;delete blocks[i].order;if(x===1)delete blocks[i].last})
- },1,1,40,18)
- if(gap)slide(gap,()=>b.gap,x=>gap.textContent='↔ '+formatGap(x),x=>{blocks[i].gap=x;refresh()},5,0,59999,9)
+ handle.onpointerup=e=>end(e,true)
+ handle.onpointercancel=handle.onlostpointercapture=e=>end(e,false)
+ handle.onclick=e=>{if(!e.detail)tap?.()}
+}
+function bindRow(row,b,i){
+ const handle=document.createElement('button')
+ handle.type='button';handle.className='grip'
+ handle.innerHTML='<small>'+String(i+1).padStart(2,'0')+'</small>⠿'
+ handle.setAttribute('aria-label','Seleccionar o mover bloque '+(i+1))
+ row.append(handle)
+ const select=()=>{if(i!==active)change(()=>{active=i})}
+ const move=j=>change(()=>{blocks=relocate(blocks,i,j);active=j})
+ if(blocks.length>1)sortable(handle,row,$('blockRows'),i,move,select)
+ else handle.disabled=true
+ handle.onkeydown=e=>{
+  if(!['ArrowUp','ArrowDown'].includes(e.key))return
+  e.preventDefault()
+  const j=i+(e.key==='ArrowUp'?-1:1)
+  if(j>=0&&j<blocks.length){move(j);$('blockRows').children[j].firstChild.focus()}
+ }
+ function field(k,label,unit){
+  const btn=document.createElement('button')
+  btn.type='button';btn.className='field '+k
+  btn.innerHTML='<small></small><b></b>'
+  btn.firstChild.textContent=label
+  const render=x=>btn.lastChild.textContent=k==='n'?x+' ×':k==='gap'?formatGap(x):val(x,unit)
+  render(b[k]);row.append(btn)
+  const edit=x=>change(()=>{
+   active=i;blocks[i][k]=x
+   if(k==='n'){delete blocks[i].order;if(x===1)delete blocks[i].last}
+  })
+  btn.onclick=()=>{
+   if(k==='gap'){gapIndex=i;timerGap(b.gap);return}
+   select()
+   if(active!==i||unit==='l')return
+   if(unit==='s')timer(k)
+   else{$(k).focus();$(k).select();$(k).scrollIntoView({block:'center'})}
+  }
+  if(unit==='l')return
+  const step=stepFor(unit),min=k==='gap'?0:1,max=k==='n'?40:unit==='s'?59999:100000
+  slide(btn,()=>b[k],render,edit,step,min,max,k==='n'?17:11)
+  btn.onkeydown=e=>{
+   if(!['ArrowRight','ArrowLeft'].includes(e.key))return
+   e.preventDefault()
+   edit(Math.max(min,Math.min(max,b[k]+(e.key==='ArrowRight'?step:-step))))
+   $('blockRows').children[i].querySelector('.'+k).focus()
+  }
+ }
+ field('n','Series')
+ field('w',({m:'Distancia',s:'Tiempo',l:'Manual',v:'Vueltas'})[b.u],b.u)
+ if(b.n>1&&b.r!=='x')field('a',b.kind==='rest'?'Descanso':'Trote',b.r)
+ if(i<blocks.length-1)field('gap','Después','s')
+ if(b.pace||b.z){
+  const hint=document.createElement('small')
+  hint.className='target';hint.textContent=b.pace?clock(b.pace)+' /km':'Zona '+b.z
+  row.append(hint)
+ }
 }
 for(const [id,readV,setV] of [['warmUp',()=>warm,v=>edges(v,cool)],['coolDown',()=>cool,v=>edges(warm,v)]]){
  slide($(id),readV,v=>$(id).value=v,setV)
 }
 slide($('paceRead'),()=>+$('pace').value,v=>$('paceRead').textContent=clock(v),v=>{$('pace').value=v;refresh()},1,90,1200,5)
-slide($('days'),()=>selected,v=>Array.from($('days').children).forEach((b,i)=>b.className=i===v?'on':''),v=>{selected=v;calendar();refresh()},1,0,6,40)
+slide($('days'),()=>selected,v=>Array.from($('days').children).forEach((b,i)=>b.className=i===v?'on':''),v=>{selected=v;calendar();refresh()},1,0,6,()=>Math.max(1,$('days').clientWidth/7))
 let sessionId='',saving=false
 async function syncFavorites(op,series){
  const sid=sessionId

@@ -37,12 +37,30 @@
  #days{gap:0}#days button{min-height:52px}#days .on{background:#182522;color:white}
  #blockRows{max-height:345px;overflow-y:auto}.planrow.lift{margin-inline:2px}
 }
+
+.planrow,.planrow.lift{display:grid;grid-template-columns:44px minmax(46px,.8fr) minmax(74px,1.4fr) minmax(63px,1fr) minmax(60px,1fr);gap:3px;padding:4px;margin:6px 0;background:#eef1ed;align-items:stretch;font-variant-numeric:tabular-nums}
+.planrow.chosen{background:#e3f4c9;border-color:#84a752}
+.planrow .field{background:white;min-height:62px;text-align:center;padding:4px 1px;cursor:ew-resize;touch-action:pan-y;border-radius:10px}
+.planrow small{font-size:11px;margin:0 0 5px;color:#476154}
+.planrow .grip{width:44px;min-height:54px;line-height:1}
+.planrow .grip small{font-weight:bold;margin-bottom:3px}
+.planrow .field b{font-size:15px;letter-spacing:-.45px;overflow-wrap:anywhere}
+.planrow .field:after{content:'';display:block;width:25px;height:3px;margin:6px auto 0;background:#b4c7bc;border-radius:4px}
+.planrow .gap{background:#f9f9f4}.planrow .gap:after{background:#dcac83}
+.planrow .w:last-of-type{grid-column:3/-1}.planrow .a:last-of-type{grid-column:4/-1}.planrow .gap:nth-child(4){grid-column:4/-1}
+.planrow .target{grid-column:2/-1;margin:2px;text-align:right}
+.planrow.lift,.block.lift{position:relative;z-index:4;background:#e3f4c9;box-shadow:0 4px 16px #17352c38;outline:2px solid #739d48}
+.planrow .field.sliding,.rail.sliding,#paceRead.sliding,.time.sliding{background:#173f31;color:white}
+.sliding small,.planrow .sliding small{color:#d7f7b0}
+#blockRows,#sequence{overflow-anchor:none}
+@media(max-width:420px){article{padding:12px}main{padding:9px}.planrow,.planrow.lift{grid-template-columns:44px minmax(0,.8fr) minmax(0,1.35fr) repeat(2,minmax(0,1.05fr));gap:2px;padding:3px}.planrow .field b{font-size:14px}.planrow small{font-size:10px}}
+@media(max-width:355px){.planrow,.planrow.lift{grid-template-columns:44px 1fr 1.4fr 1fr}.planrow .gap:last-of-type{grid-column:2/-1;min-height:44px}.planrow .gap small{display:inline;margin-right:8px}}
 </style>
 <main><header><strong><i>///</i> PISTA</strong><button id=status>Conectar</button></header>
 <div class=row><h1>Series de carrera</h1><b id=date></b></div><div class=days id=days></div>
 <div class=layout><section><h2>Elige tu objetivo</h2><nav id=tabs></nav><div id=list></div><button id=manual>＋ Personalizar desde cero</button><p><label style="cursor:pointer;text-decoration:underline">Abrir sesión de Pista<input id=importer hidden type=file accept=".json"></label></p></section>
 <article><div class="row bookends"><label>Calentar (min)<input id=warmUp class=time readonly></label><label class=toggle><input type=checkbox id=loose> Aflojar</label><label><input aria-label="Minutos para aflojar" id=coolDown class=time readonly></label></div>
-<small class=gestureHelp>⠿ Mover bloque　↔ Repeticiones o pausa</small><div id=blockRows></div><div id=whole></div><div class="row tools"><button id=addBlock>＋ Bloque</button><button id=copyBlock>Duplicar</button><div id=blockActions><button id=prevBlock aria-label="Subir bloque">↑</button><button id=nextBlock aria-label="Bajar bloque">↓</button><button id=removeBlock>Quitar</button></div></div>
+<small class=gestureHelp>Desliza ↔ cada valor o tócalo para editar. Mueve el bloque con ⠿.</small><div id=blockRows></div><div id=whole></div><div class="row tools"><button id=addBlock>＋ Bloque</button><button id=copyBlock>Duplicar</button><div id=blockActions><button id=prevBlock aria-label="Subir bloque">↑</button><button id=nextBlock aria-label="Bajar bloque">↓</button><button id=removeBlock>Quitar</button></div></div>
 <div class=hero><small id=blockNumber></small><div class=row><h1 id=title></h1><button id=star aria-label="Marcar como favorita">☆</button></div><div class=bar id=bars></div><small id=volume></small><div id=splits></div></div>
 <button id=longOption hidden></button><div id=segments><small id=dragHint>Arrastra las barras para ordenar · Desliza ↔ para ajustar</small><div id=rails></div>
 <details id=arrange><summary id=arrTitle>Ordenar segmentos</summary><div id=sequence></div>
