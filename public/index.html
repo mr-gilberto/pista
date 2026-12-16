@@ -177,23 +177,31 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #12
 #auth .accountHead{margin-bottom:25px}
 #auth h1{font-size:clamp(25px,5vw,32px);letter-spacing:-1px}
 #auth h1:focus{outline:none}
-#auth h2{font-size:18px}
+#auth h2{font-size:18px;letter-spacing:-.3px;margin:0}
 #auth .provider{padding:18px;background:white;margin:14px 0}
-#auth .provider small{margin:0;background:#e9efe8;color:#335340;border-radius:9px;padding:6px 9px;font-size:12px;font-weight:600}
-#auth .provider button,#auth #manageAccount button,#backAccount{min-height:48px;width:100%;font-weight:600}
-#auth details{margin:8px 0 0}#auth summary{padding:12px 0;line-height:1.5;color:#275441}
-#auth a{font-weight:600}#auth #adminLink{background:none;border:0;text-decoration:underline;color:#416153;font-size:13px}
+#auth .provider p{margin:10px 0}
+#auth .provider small{margin:0;color:#49665a;font-size:12px;font-weight:600}
+#auth .provider button,#auth #manageAccount button,.accountLink{min-height:48px;width:100%;font-weight:600}
+#auth p{line-height:1.55;color:#40574c}
+#auth #accountHint{background:#e1f3cf;padding:12px;border-radius:12px;font-size:14px;margin:14px 0}
+#auth .accountHead button,#auth #signout,#auth #logout{background:transparent;border-color:transparent;color:#40574c}
 #auth #logout{color:#8b2716}
-#auth p{line-height:1.6;color:#334b40}
-#auth #accountHint{background:#e1f3cf;padding:12px;border-radius:10px;font-size:14px}
-#auth .checks{margin-bottom:10px}
-#auth .checks div{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #dce6dc;padding:12px 0;font-size:14px}
-#auth .checks b{color:#236244}#auth .checks .missing{color:#8e3f16}
+#auth #manageAccount{display:grid;gap:12px;margin-top:24px;text-align:center}
+#auth #revokeOptions small{display:block}
+#auth #noDest{color:#657269;text-align:center}
+#auth #googleCard{padding:22px;margin-top:22px}
+#auth #firebaseLogin{background:#fff;border-color:#c6cec7;font-size:16px;color:#182522}
+#auth #rememberLabel{margin-top:16px;justify-content:center;min-height:44px}
+#auth #remember{width:20px;height:20px;margin:0;flex:none;accent-color:#193d30}
+#auth #googleNotice:empty,#auth #linkMessage:empty,#auth #personalMsg:empty{display:none}
+#auth .accountLink{display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid #c6cec7;border-radius:11px;color:#214c38;text-decoration:none}
+#auth #bridgeSteps{border-top:1px solid #e1e6df;margin-top:14px;padding-top:5px}
+#auth .provider.unavailable{background:#f8f9f6}
+#auth button:disabled{opacity:.55;cursor:default}
 body:has(#auth:not([hidden])){padding-bottom:0}
-#googleButton{margin-top:14px;min-width:0}#googleNotice:empty{display:none}
-#googleCard .toggle{min-height:44px}#googleCard input{margin:0;flex:none}
+@media(max-width:600px){#auth{padding-top:18px}#auth h1{margin-top:32px}#auth .accountHead strong{font-size:23px}}
 </style>
-<main id=planner><header><strong><i>///</i> PISTA</strong><button id=status>Conexiones</button></header>
+<main id=planner><header><strong><i>///</i> PISTA</strong><button id=status>Entrar</button></header>
 <div class="row dateLine"><h1>Programar para</h1><b id=date></b></div><div class=days id=days role=group aria-label="Fecha de la sesión"></div>
 <div class=layout><section><details id=library><summary>Explorar plantillas <span id=filterName></span></summary><nav id=tabs aria-label="Distancia objetivo"></nav><nav id=types aria-label="Tipo de sesión"><button id=mixed>Bloques mixtos</button><button id=uniform>Series iguales</button></nav><div id=list></div><button id=more hidden></button><button id=manual>＋ Empezar desde cero</button><p><label style="cursor:pointer;text-decoration:underline">Importar entreno de Pista<input id=importer class=fileInput type=file accept=".json"></label></p></details></section>
 <article><div class="row sessionHead"><h2 id=planTitle>Tu sesión</h2><button id=undo disabled>↶ Deshacer</button><button id=star aria-label="Guardar sesión en favoritos">☆</button></div><div class="row bookends"><label>Calentar · min<input id=warmUp class=time readonly></label><label class=toggle><input type=checkbox id=loose> Aflojar</label><label><input aria-label="Aflojar en minutos" id=coolDown class=time readonly></label></div>
@@ -227,50 +235,49 @@ body:has(#auth:not([hidden])){padding-bottom:0}
  <div id=transitionOptions><small id=beforeBlock></small><div id=gapChoices class=chips></div><p id=afterGap></p></div><p id=builderError role=alert></p><button class=cta id=insertBlock>Añadir</button>
 </dialog>
 <section id=auth hidden aria-labelledby=connectionsTitle>
- <div class="row accountHead"><button id=closeLogin>‹ Volver al entreno</button><strong><i>///</i> PISTA</strong></div>
+ <div class="row accountHead"><strong><i>///</i> PISTA</strong><button id=closeLogin>Continuar sin cuenta</button></div>
  <div id=accountView>
-  <h1 id=connectionsTitle tabindex=-1>Conexiones</h1>
-  <p id=info></p><button id=retryAccount hidden>Reintentar conexión</button>
+  <h1 id=connectionsTitle tabindex=-1>Inicia sesión</h1>
+  <p id=info></p><button id=retryAccount hidden>Intentar de nuevo</button>
   <div id=accountHint hidden></div>
   <div hidden class=provider id=googleCard>
-   <div class=row><h2>Entrar con Google</h2><small id=googleState></small></div>
-   <p id=googleHelp>Guarda tus favoritos en Pista y recupéralos en tus dispositivos.</p>
-   <label class=toggle id=rememberLabel><input type=checkbox id=remember checked> Recordarme en este dispositivo</label>
-   <button class=on id=firebaseLogin hidden>Continuar con Google</button><div id=googleButton></div>
-   <p id=googleNotice role=status></p><button id=googleRetry hidden>Volver a cargar Google</button>
+   <button id=firebaseLogin hidden>Continuar con Google</button><div id=googleButton></div>
+   <label class=toggle id=rememberLabel><input type=checkbox id=remember checked> Recordarme</label>
+   <p id=googleNotice role=status></p><button id=googleRetry hidden>Intentar de nuevo</button>
   </div>
-  <h2 id=destTitle>Destino de los entrenos</h2>
-  <p id=noDest hidden>El envío al calendario aún no está activo. Puedes guardar tus series o descargar el archivo del entreno.</p>
-  <div hidden class=provider id=garminCard>
-   <div class=row><h2>Garmin Connect</h2><small id=garminState></small></div>
-   <p>Envía al calendario de Garmin directamente. Autoriza el permiso para recibir entrenamientos.</p>
-   <button id=linkGarmin>Vincular Garmin</button>
+  <a id=previewLink class=accountLink hidden href="https://pista.xylent.workers.dev/#conexiones" target=_blank rel=noopener>Abrir Pista</a>
+  <div id=destinations hidden>
+   <div class=provider id=garminCard hidden>
+    <div class=row><h2>Garmin Connect</h2><small id=garminState></small></div>
+    <p>Envía tus entrenos directamente a Garmin.</p>
+    <button class=on id=linkGarmin>Vincular Garmin</button>
+   </div>
+   <div class=provider id=intervalsCard hidden>
+    <div class=row><h2>Intervals.icu</h2><small id=intervalsState></small></div>
+    <p>Envía tus entrenos al reloj a través de Intervals.icu.</p>
+    <form id=personalForm hidden autocomplete=off>
+     <label>Tu clave de Intervals.icu<input type=password id=personalKey autocomplete=off required maxlength=512></label>
+     <p><a href="https://intervals.icu/settings" target=_blank rel=noreferrer>Obtener mi clave</a> en los ajustes de Intervals.icu.</p>
+     <button class=on id=personalSubmit>Vincular</button>
+     <p role=status id=personalMsg></p>
+    </form>
+    <button class=on id=linkIntervals>Vincular Intervals.icu</button>
+    <div id=bridgeSteps hidden>
+     <p>Si es tu primera vez, conecta tu reloj en Intervals.icu y activa <b>Upload planned workouts</b> para carrera.</p>
+     <a id=intervalsSettings class=accountLink href="https://intervals.icu/settings" rel=noreferrer>Configurar mi reloj</a>
+    </div>
+   </div>
   </div>
-  <div hidden class=provider id=intervalsCard>
-   <div class=row><h2>Intervals.icu</h2><small id=intervalsState></small></div>
-   <p>Programa en Intervals.icu y sincroniza con Garmin.</p>
-   <form id=personalForm hidden autocomplete=off>
-    <p>En <a href="https://intervals.icu/settings" target=_blank rel=noreferrer>Ajustes de Intervals.icu</a> abre Developer Settings y copia tu API Key. Solo para uso personal en este equipo.</p>
-    <label>Clave personal de Intervals.icu<input type=password id=personalKey autocomplete=off required maxlength=512 style="display:block;width:100%;font-size:16px;padding:12px"></label>
-    <p>Se recuerda hasta cerrar el navegador o detener Pista, como máximo 24 horas.</p>
-    <button class=on id=personalSubmit>Comprobar y vincular</button>
-    <p role=status id=personalMsg></p>
-   </form>
-   <button id=linkIntervals>Vincular Intervals.icu</button>
-   <details id=bridgeSteps><summary>Cómo activar el envío al reloj</summary>
-    <p>En <a id=intervalsSettings href="https://intervals.icu/settings" rel=noreferrer>Ajustes de Intervals.icu</a>, conecta Garmin y activa <b>Upload planned workouts</b> para carrera. Vuelve con Atrás. Si ya lo activaste, no hace falta repetirlo.</p>
-    <p>La autorización de Pista confirma el acceso a Intervals.icu. Solo Garmin puede confirmar la llegada al reloj.</p>
-   </details>
-  </div>
-  <div id=manageAccount hidden>
-   <button class=on id=returnEditor>Volver al entreno</button>
-   <p>Si compartes dispositivo, cierra la sesión de Pista y la del proveedor antes de entregarlo. Cada cuenta tiene sus propios favoritos.</p>
-   <button id=signout>Cerrar sesión en Pista</button>
-   <details id=revokeOptions><summary>Desvincular proveedor</summary>
-   <p>Revoca el permiso de Pista en el proveedor. Podría afectar a otros dispositivos. Tus favoritos se conservan.</p>
-   <button id=logout>Desvincular cuenta</button></details>
-  </div>
+  <p id=noDest hidden>El envío al reloj no está disponible por ahora.</p>
   <p role=status id=linkMessage></p>
+  <div id=manageAccount hidden>
+   <button class=cta id=returnEditor>Continuar al entreno</button>
+   <div id=revokeOptions hidden>
+    <button id=logout>Desvincular reloj</button>
+    <small>Se quitará el permiso de Pista en tu cuenta deportiva.</small>
+   </div>
+   <button id=signout>Cerrar sesión</button>
+  </div>
  </div>
 </section>
 <script src="/app.js"></script></html>

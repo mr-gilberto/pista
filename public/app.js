@@ -115,7 +115,7 @@ document.querySelectorAll('.pick').forEach(b=>{
  b.classList.toggle('on',current);b.setAttribute('aria-pressed',String(current))
 })
 $('send').disabled=!ok||busy
-$('send').textContent=busy?'Programando…':connected?(provider==='garmin'?'Programar en Garmin':'Programar en Intervals.icu')+' · '+fmt(dates[selected],{day:'numeric',month:'short'}):googleUser?(available.length?'Elegir destino':'Mi cuenta'):online?(available.length?'Vincular cuenta':'Mi cuenta'):sitePreview?'Ver conexiones · Vista previa':'Ver conexiones'
+$('send').textContent=busy?'Programando…':connected?(provider==='garmin'?'Programar en Garmin':'Programar en Intervals.icu')+' · '+fmt(dates[selected],{day:'numeric',month:'short'}):googleUser?'Conectar reloj':config.includes('google')?'Iniciar sesión':online?'Conectar reloj':'Mi cuenta'
 $('undo').disabled=busy||!checkpoints.length
 paint()
 remember()
@@ -123,7 +123,7 @@ remember()
 $('editor').oninput=e=>{if(e.target.id==='rep')$('n').value=$('rep').value;if(e.target.id==='u')$('w').value=({m:400,v:1,s:'2:00',l:0})[$('u').value];if(e.target.id==='r')$('a').value=$('r').value==='s'?'1:00':200;refresh()}
 $('minus').onclick=()=>{$('n').stepDown();refresh()};$('plus').onclick=()=>{$('n').stepUp();refresh()}
 $('manual').onclick=()=>openBuilder(-2)
-$('star').onclick=()=>{if(!sessionId&&!sitePreview){openLogin();$('linkMessage').textContent='Vincula una cuenta para guardar favoritos privados.';return}let p=snapshot();if(sessionId&&!config.includes('db')){$('msg').textContent='Activa D1 para guardar favoritos.';return}if(sessionId)return syncFavorites(fav.some(x=>key(x)===key(p))?'remove':'add',p);fav=fav.some(x=>key(x)===key(p))?fav.filter(x=>key(x)!==key(p)):[p,...fav];list();refresh();try{localStorage.pista=JSON.stringify(fav)}catch{$('msg').textContent='Favoritos disponibles solo en esta pestaña.'}}
+$('star').onclick=()=>{if(!sessionId&&!sitePreview){openLogin();$('linkMessage').textContent='Inicia sesión para guardar tus favoritos.';return}let p=snapshot();if(sessionId&&!config.includes('db')){$('msg').textContent='Los favoritos no están disponibles por ahora.';return}if(sessionId)return syncFavorites(fav.some(x=>key(x)===key(p))?'remove':'add',p);fav=fav.some(x=>key(x)===key(p))?fav.filter(x=>key(x)!==key(p)):[p,...fav];list();refresh();try{localStorage.pista=JSON.stringify(fav)}catch{$('msg').textContent='Favoritos disponibles solo en esta pestaña.'}}
 $('editor').onkeydown=e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&!e.target.readOnly)e.preventDefault()}
 $('editor').onsubmit=async e=>{e.preventDefault();if(busy||$('send').disabled)return;if(!connected||serverError||checking||accountChange){openLogin();return}const sid=sessionId;let payload={provider,date:iso(dates[selected]),series:snapshot(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone}
 busy=true;refresh();$('msg').textContent='Programando…'
@@ -188,7 +188,7 @@ const routeName=()=>['#configuracion','#conexiones'].includes(location.hash)?'ac
 function state(ok){
  connected=ok&&provider!=='google'
  if(!ok){googleUser=false;sessionId='';provider='';$('receipt').textContent=''}
- $('status').textContent=ok?'Cuenta · '+(provider==='garmin'?'Garmin':provider==='google'?'Google':'Intervals'):config.includes('google')?'Iniciar sesión':'Conexiones'
+ $('status').textContent=ok?'Mi cuenta':config.includes('google')?'Entrar':'Mi cuenta'
  fav=[]
  if(!ok&&sitePreview)try{const items=JSON.parse(localStorage.pista||'[]');if(Array.isArray(items))fav=items}catch{}
  list();refresh()
@@ -204,7 +204,7 @@ function clearPersonal(){
  calendar();list();load(options()[0])
 }
 function connect(route){
- if(!available.includes(route)||connected||busy||checking||accountChange||serverError)return
+ if(!available.includes(route)||connected||busy||checking||accountChange||serverError||(config.includes('google')&&!googleUser))return
  if($('send').disabled){$('linkMessage').textContent='Corrige el bloque activo para guardar tu borrador.';return}
  try{
   sessionStorage.setItem('draft',JSON.stringify({series:snapshot(),date:iso(dates[selected]),tab,active,route,at:Date.now()}))
@@ -221,7 +221,7 @@ async function prepareFirebase(){
   $('googleNotice').textContent=''
   $('firebaseLogin').disabled=false
  }catch{
-  $('googleNotice').textContent='No se pudo cargar Google. Revisa tu red y vuelve a intentarlo.'
+  $('googleNotice').textContent='No se pudo cargar Google. Inténtalo de nuevo.'
   $('googleRetry').hidden=false
  }finally{firebaseLoading=false}
 }
@@ -234,15 +234,14 @@ $('firebaseLogin').onclick=async()=>{
   await firebaseModule.login($('remember').checked)
   accountChange=false
   if(!await checkSession()||!googleUser)throw Error()
-  notifyTabs();page('')
-  $('receipt').textContent='Sesión iniciada. Tus favoritos se guardan en esta cuenta.'
+  notifyTabs();openLogin()
  }catch(e){
   $('googleNotice').textContent=({
    'auth/popup-closed-by-user':'Acceso cancelado. Puedes volver a intentarlo.',
    'auth/popup-blocked':'Permite ventanas emergentes para entrar con Google.',
-   'auth/unauthorized-domain':'Google aún no admite este dominio de Pista.',
-   'auth/operation-not-allowed':'Google aún no está habilitado para este sitio.',
-   'auth/configuration-not-found':'Google aún no está habilitado para este sitio.'
+   'auth/unauthorized-domain':'No se pudo iniciar sesión. Inténtalo más tarde.',
+   'auth/operation-not-allowed':'El acceso con Google no está disponible por ahora.',
+   'auth/configuration-not-found':'El acceso con Google no está disponible por ahora.'
   })[e.code]||'No se pudo iniciar sesión. Reintenta en tu navegador habitual.'
  }finally{accountChange=false;$('firebaseLogin').disabled=false}
 }
@@ -250,14 +249,12 @@ let googleInit,googleAttempt=0,googleLoading=false,googleIssued=0
 function googlePanel(){
  const ready=config.includes('google')
  const firebase=config.includes('firebase')
- $('googleCard').hidden=!ready||connected&&!googleUser
+ $('googleCard').hidden=!ready||!!sessionId
  $('firebaseLogin').hidden=!firebase||!!sessionId
  $('firebaseLogin').disabled=!firebaseModule||accountChange||checking||serverError
- $('googleState').textContent=googleUser?'Sesión activa':ready?'Disponible':sitePreview?'Vista previa':'Pendiente'
  $('rememberLabel').hidden=(!ready&&!sitePreview)||googleUser
  if(sitePreview)$('remember').disabled=true
  $('googleButton').hidden=firebase||!ready||googleUser
- $('googleHelp').textContent=googleUser?'Pista guarda tus favoritos privados asociados a tu acceso con Google.':ready?'Guarda favoritos privados. La sesión se recuerda hasta 90 días y se renueva con el uso. Desmarca la opción si compartes el equipo.':sitePreview?'En producción, Pista recuerda tu sesión de Google hasta 90 días y la renueva con el uso.':''
  if(googleUser||!ready||connected){
   googleIssued=0;$('googleButton').replaceChildren();$('googleNotice').textContent='';$('googleRetry').hidden=true
   return
@@ -296,7 +293,7 @@ async function prepareGoogle(){
   }})
   googleIssued=Date.now();$('googleNotice').textContent=''
  }catch{
-  $('googleNotice').textContent='No se pudo cargar Google. Comprueba la conexión o usa otro navegador.'
+  $('googleNotice').textContent='No se pudo cargar Google. Inténtalo de nuevo.'
   $('googleRetry').hidden=false
  }finally{googleLoading=false;$('remember').disabled=false}
 }
@@ -321,33 +318,43 @@ $('personalForm').onsubmit=async e=>{
 }
 function renderAccount(){
  const personal=config.includes('personal')
- $('personalForm').hidden=!personal||connected
- if(!accountPage||connected)$('personalKey').value=''
- $('star').hidden=personal
+ const loginFirst=config.includes('google')&&!sessionId
+ const showDest=!sitePreview&&!checking&&!serverError&&!loginFirst&&(!!sessionId||online)
+ const noDest=showDest&&!personal&&!connected&&!available.length
  $('planner').hidden=!!accountPage
  $('auth').hidden=!accountPage
  $('accountView').hidden=accountPage!=='account'
- $('info').textContent=checking?'Comprobando la sesión…':serverError?'No pudimos consultar tu conexión. Vuelve a intentarlo.':connected?'Ya puedes programar desde el editor. El calendario usará esta cuenta hasta que cierres sesión o caduque el permiso.':googleUser?'Ya iniciaste sesión. Vincula un destino solo si quieres enviar entrenamientos.':sitePreview?'Vista previa. Aquí puedes probar el editor. La vinculación se realiza en la versión de producción de Pista.':config.includes('google')?'Entra para recuperar tus series favoritas en cualquier dispositivo.':online?'Elige dónde programar tu sesión.':'Puedes editar y descargar tu entreno.'
+ $('connectionsTitle').textContent=checking?'Un momento…':loginFirst?'Inicia sesión':connected?'Mi cuenta':showDest?'Conecta tu reloj':sitePreview?'Tu cuenta en Pista':'Mi cuenta'
+ $('info').textContent=checking?'':serverError?'No pudimos cargar tu cuenta.':loginFirst?'Guarda tus entrenos y envíalos a tu reloj.':connected?'':showDest?'Elige dónde quieres recibir tus entrenos.':sitePreview?'Abre Pista para entrar y conectar tu reloj.':'Puedes seguir preparando tus entrenos.'
+ $('closeLogin').textContent=loginFirst?'Continuar sin cuenta':'Volver al entreno'
+ $('previewLink').hidden=!sitePreview
+ $('retryAccount').hidden=!serverError
+ $('destinations').hidden=!showDest
+ $('noDest').hidden=!noDest
  $('accountHint').hidden=!connected
- $('accountHint').textContent=connected?'Destino activo · '+(provider==='garmin'?'Garmin Connect':'Intervals.icu'):''
+ $('accountHint').textContent=connected?'Conectado a '+(provider==='garmin'?'Garmin Connect':'Intervals.icu'):''
+ $('personalForm').hidden=!personal||connected||!showDest
+ if(!accountPage||connected)$('personalKey').value=''
+ $('star').hidden=personal
  for(const [route,label,id] of [['garmin','Garmin','linkGarmin'],['intervals','Intervals.icu','linkIntervals']]){
-  const linked=provider===route,ready=available.includes(route)
-  const btn=$(id)
-  $(route+'Card').hidden=!linked&&(!ready&&!(personal&&route==='intervals')||connected)
+  const linked=connected&&provider===route,ready=available.includes(route)
+  const personalRoute=personal&&route==='intervals'
+  const btn=$(id),card=$(route+'Card')
+  card.hidden=!showDest||(connected&&!linked)||(personal&&!personalRoute)
+  card.classList.toggle('unavailable',!linked&&!ready&&!personalRoute)
   btn.textContent='Vincular '+label
-  btn.hidden=linked||!ready
-  btn.disabled=busy||checking||accountChange||serverError
+  btn.hidden=!showDest||linked||!ready
+  btn.disabled=busy||checking||accountChange||serverError||!ready
   btn.className='on'
-  $(route+'State').textContent=linked?'Vinculada':personal?'Uso personal':ready?'Disponible':sitePreview?'Vista previa':'No disponible'
+  $(route+'State').textContent=linked?'':ready||personalRoute?'':'No disponible'
   btn.onclick=()=>connect(route)
  }
+ $('bridgeSteps').hidden=!(connected&&provider==='intervals')
  $('manageAccount').hidden=!sessionId
+ $('returnEditor').textContent=connected?'Volver al entreno':'Continuar al entreno'
  $('revokeOptions').hidden=!connected||personal
  googlePanel()
- $('retryAccount').hidden=!serverError
- const noDest=!personal&&!connected&&!available.length
- $('destTitle').hidden=noDest
- $('noDest').hidden=!noDest||sitePreview||checking||serverError
+ $('googleCard').hidden=$('googleCard').hidden||checking||serverError
 }
 function page(name){
  accountPage=name
@@ -363,7 +370,10 @@ function page(name){
  if(typeof window!=='undefined')window.scrollTo(0,0)
 }
 function openLogin(){page('account')}
-$('closeLogin').onclick=$('returnEditor').onclick=()=>page('')
+$('closeLogin').onclick=$('returnEditor').onclick=()=>{
+ if(!sessionId&&config.includes('google'))try{sessionStorage.setItem('pista-guest','1')}catch{}
+ page('')
+}
 $('status').onclick=openLogin
 $('retryAccount').onclick=()=>checkSession(true)
 async function disconnect(revoke){
@@ -373,7 +383,13 @@ async function disconnect(revoke){
  try{
   const res=await fetch(revoke?'/api/logout':'/api/signout',{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sessionId},body:'{}'})
   if(res.ok||res.status===401){
-   clearPersonal();state(false);openLogin();notifyTabs();if(revoke)setTimeout(()=>checkSession(true),0)
+   if(revoke&&googleUser&&res.ok){
+    accountChange=false;await checkSession()
+   }else{
+    clearPersonal();state(false)
+    try{sessionStorage.removeItem('pista-guest')}catch{}
+   }
+   openLogin();notifyTabs()
    $('linkMessage').textContent=res.status===401?'Tu sesión había caducado.':revoke?'Cuenta desvinculada.':'Sesión cerrada en Pista.'
   }else $('linkMessage').textContent='No se confirmó el cambio. Recarga y revisa tu cuenta.'
  }catch{$('linkMessage').textContent='No se confirmó el cambio. Comprueba tu conexión.'}
@@ -433,6 +449,9 @@ async function start(){
  renderAccount()
  await checkSession()
  if(!auth){
+  let guest=false
+  try{guest=sessionStorage.getItem('pista-guest')==='1'}catch{}
+  if(config.includes('google')&&!sessionId&&!guest&&!accountPage){openLogin();return}
   if(accountPage==='account'){
    try{
     const raw=sessionStorage.getItem('pista-return')
@@ -442,8 +461,7 @@ async function start(){
      const i=dates.findIndex(d=>iso(d)===draft.date)
      if(i>=0&&draft.sid===sessionId&&Date.now()-draft.at<600000){
       selected=i;calendar();latest=null;checkpoints=[];load(draft.series,draft.active)
-      $('bridgeSteps').open=true
-     }
+      }
     }
    }catch{}
   }
@@ -459,11 +477,11 @@ async function start(){
   }
  }catch{}
  if(auth==='google'&&googleUser){
-  notifyTabs()
-  $('receipt').textContent='Sesión iniciada con Google. Ya puedes guardar favoritos.'
+  notifyTabs();openLogin()
  }else if(auth==='ok'&&connected){
   notifyTabs()
-  $('receipt').textContent=provider==='intervals'?'Intervals.icu vinculado. Si aún no activaste Garmin, abre Cuenta → Cómo activar el envío al reloj.':'Cuenta vinculada. Revisa la fecha y pulsa Programar.'
+  if(provider==='intervals')openLogin()
+  else $('receipt').textContent='Reloj conectado. Ya puedes enviar tu entreno.'
  }else{
   openLogin()
   $('linkMessage').textContent=auth==='google-error'?'No se pudo verificar Google. Reintenta en el navegador habitual.':auth==='active'?'Ya hay una cuenta vinculada en este navegador. Cierra la sesión para cambiarla.':auth==='permission'?'Autoriza el permiso para programar entrenamientos.':'No se pudo vincular la cuenta. Revisa los permisos.'

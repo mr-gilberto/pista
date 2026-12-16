@@ -251,6 +251,9 @@ test('production opens account settings only on demand, redirects in place and r
  sid='connected-on-return';location.search='?auth=ok'
  const back=editor(runtime)
  await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(back.get('planner').hidden,true)
+ assert.equal(back.get('bridgeSteps').hidden,false)
+ back.get('returnEditor').onclick()
  assert.equal(back.get('planner').hidden,false)
  assert.equal(back.read('snapshot().blocks[0].n'),4)
  assert.match(back.get('send').textContent,/Programar en Intervals/)
@@ -273,7 +276,7 @@ test('remembered Google identity can save favorites and cannot send without a de
  await new Promise(resolve=>setImmediate(resolve))
  assert.equal(read('googleUser'),true)
  assert.equal(read('connected'),false)
- assert.equal(get('send').textContent,'Elegir destino')
+ assert.equal(get('send').textContent,'Conectar reloj')
  await get('star').onclick()
  await get('editor').onsubmit({preventDefault(){}})
  assert.equal(get('linkGarmin').hidden,false)
@@ -281,10 +284,14 @@ test('remembered Google identity can save favorites and cannot send without a de
  assert.equal(get('revokeOptions').hidden,true)
  assert.deepEqual(paths,['/api/status','/api/favorites','/api/favorites'])
 })
-test('Firebase sign in preserves draft, hides admin controls and returns to editor',async()=>{
+test('Firebase signs in first, shows destinations and preserves draft',async()=>{
  let logged=false
  const {get,read,row}=editor({location:{protocol:'https:',hostname:'pista.example',hash:'',search:''},fetch:async()=>new Response(logged?'ok':'off',{headers:{'X-Pista-Config':'google,firebase','X-Pista-Identity':logged?'google':'','X-Pista-Provider':logged?'google':'','X-Pista-Session':logged?'test':''}})})
  await new Promise(r=>setImmediate(r))
+ assert.equal(get('planner').hidden,true)
+ assert.equal(get('destinations').hidden,true)
+ assert.equal(get('connectionsTitle').textContent,'Inicia sesión')
+ get('closeLogin').onclick()
  drag(row(0,1),36)
  const draft=JSON.stringify(read('snapshot()'))
  read('firebaseModule={}').login=async remember=>{assert.equal(remember,true);logged=true}
@@ -293,6 +300,13 @@ test('Firebase sign in preserves draft, hides admin controls and returns to edit
  get('remember').checked=true
  await get('firebaseLogin').onclick()
  assert.ok(logged)
+ assert.equal(get('planner').hidden,true)
+ assert.equal(get('connectionsTitle').textContent,'Conecta tu reloj')
+ assert.equal(get('googleCard').hidden,true)
+ assert.equal(get('destinations').hidden,false)
+ assert.equal(get('linkGarmin').hidden,true)
+ assert.equal(get('noDest').hidden,false)
+ get('returnEditor').onclick()
  assert.equal(get('planner').hidden,false)
  assert.equal(JSON.stringify(read('snapshot()')),draft)
  assert.equal(read('googleUser'),true)
