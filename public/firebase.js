@@ -7,6 +7,6 @@ export async function login(remember){
  try{
   const idToken=await result.user.getIdToken()
   const response=await fetch('/api/firebase',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken,remember})})
-  if(!response.ok)throw Error()
+  if(!response.ok)throw Object.assign(Error(),{code:response.status===401?'pista/invalid-login':'pista/unavailable'})
  }finally{await signOut(auth).catch(()=>{})}
 }

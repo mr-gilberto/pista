@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
+import {readFileSync} from 'node:fs'
 import worker from './worker.mjs'
 const origin='https://test.example',client='pista.apps.googleusercontent.com'
 const {publicKey,privateKey}=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',hash:'SHA-256',modulusLength:2048,publicExponent:new Uint8Array([1,0,1])},true,['sign','verify'])
@@ -86,6 +87,28 @@ test('Google favorites stay isolated and survive linking and unlinking a trainin
  await request('signout',{})
  await login(true,{sub:'another'});await request('status')
  assert.deepEqual(await favorites('list'),[])
+})
+test('Worker allows redirect:error on requests to Google and training providers',()=>{
+ const config=JSON.parse(readFileSync(new URL('./wrangler.jsonc',import.meta.url),'utf8'))
+ const flags=config.compatibility_flags||[]
+ assert.ok(flags.includes('fetch_redirect_error')||config.compatibility_date>='2026-12-22')
+ assert.ok(!flags.includes('no_fetch_redirect_error'))
+})
+test('Firebase service failures are distinct from a rejected token and never issue a session',async t=>{
+ const {env,request,jar}=server(t)
+ delete env.GOOGLE_CLIENT_ID
+ const login=()=>request('firebase',{idToken:'header.payload.sig'})
+ for(const [status,expected] of [[400,401],[401,401],[403,503],[429,503],[500,503],[0,503]]){
+  globalThis.fetch.mock.mockImplementation(async()=>{
+   if(!status)throw new TypeError('provider unavailable')
+   return new Response('private details',{status})
+  })
+  const response=await login()
+  assert.equal(response.status,expected)
+  assert.equal(globalThis.fetch.mock.calls.at(-1).arguments[1].redirect,'error')
+  assert.doesNotMatch(await response.text(),/private details|provider unavailable/)
+  assert.equal(jar['__Host-google'],undefined)
+ }
 })
 test('Firebase Google requires project, verified provider, fresh token and isolated accounts',async t=>{
  const {env,request,jar}=server(t)

@@ -284,6 +284,19 @@ test('remembered Google identity can save favorites and cannot send without a de
  assert.equal(get('revokeOptions').hidden,true)
  assert.deepEqual(paths,['/api/status','/api/favorites','/api/favorites'])
 })
+test('Google login distinguishes a Pista outage from a missing session and allows retry',async()=>{
+ const {get,read}=editor({location:{protocol:'https:',hostname:'pista.example'},fetch:async()=>new Response('off',{headers:{'X-Pista-Config':'google,firebase'}})})
+ await new Promise(r=>setImmediate(r))
+ const firebase=read('firebaseModule={}')
+ firebase.login=async()=>{throw Object.assign(Error(),{code:'pista/unavailable'})}
+ await get('firebaseLogin').onclick()
+ assert.match(get('googleNotice').textContent,/Pista no pudo/)
+ assert.equal(get('firebaseLogin').disabled,false)
+ firebase.login=async()=>{}
+ await get('firebaseLogin').onclick()
+ assert.match(get('googleNotice').textContent,/cookies de Pista/)
+ assert.equal(get('firebaseLogin').disabled,false)
+})
 test('Firebase signs in first, shows destinations and preserves draft',async()=>{
  let logged=false
  const {get,read,row}=editor({location:{protocol:'https:',hostname:'pista.example',hash:'',search:''},fetch:async()=>new Response(logged?'ok':'off',{headers:{'X-Pista-Config':'google,firebase','X-Pista-Identity':logged?'google':'','X-Pista-Provider':logged?'google':'','X-Pista-Session':logged?'test':''}})})

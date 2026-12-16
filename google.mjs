@@ -53,20 +53,25 @@ export async function googleAccount(req,env,ctx){
    cookie('pista','',0);cookie('flow','',0)
  }
  if(path==='/api/firebase'){
-  const deny=(status=401)=>({response:reply('No se pudo validar el acceso con Google.',status)})
-  if(!ready||legacyReady(env)||req.method!=='POST'||req.headers.get('Origin')!==new URL(req.url).origin||req.headers.get('Content-Type')!=='application/json')return deny(403)
+  const deny=(status=401)=>({response:reply(status===503?'No se pudo iniciar la sesión en Pista. Inténtalo de nuevo.':'No se pudo validar el acceso con Google.',status)})
+  if(!ready||legacyReady(env))return deny(503)
+  if(req.method!=='POST'||req.headers.get('Origin')!==new URL(req.url).origin||req.headers.get('Content-Type')?.split(';')[0].trim()!=='application/json')return deny(403)
+  let data
   try{
    const text=await req.text()
    if(text.length>16384)return deny(400)
-   const {idToken,remember}=JSON.parse(text)
-   if(typeof idToken!=='string'||idToken.split('.').length!==3)return deny()
+   data=JSON.parse(text)
+  }catch{return deny(400)}
+  const {idToken,remember}=data??{}
+  if(typeof idToken!=='string'||idToken.split('.').length!==3)return deny()
+  try{
    // Firebase authenticates the token. Only use provider IDs returned by Google.
    const res=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+firebase.apiKey,{
     method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken})
    })
-   if(!res.ok)return deny()
+   if(!res.ok)return deny([400,401].includes(res.status)?401:503)
    const user=(await res.json()).users?.[0]
-   const claims=json(idToken.split('.')[1]), now=Date.now()/1000
+   const claims=json(idToken.split('.')[1]),now=Date.now()/1000
    const sub=user?.providerUserInfo?.find(p=>p.providerId==='google.com')?.rawId
    if(!sub||user.disabled||!user.emailVerified||claims.sub!==user.localId||
       claims.aud!==firebase.projectId||claims.iss!=='https://securetoken.google.com/'+firebase.projectId||
@@ -74,7 +79,7 @@ export async function googleAccount(req,env,ctx){
       Number(user.validSince)>claims.auth_time)return deny()
    await issue(sub,remember===true)
    return {response:reply('ok')}
-  }catch{return deny()}
+  }catch{return deny(503)}
  }
  if(path==='/api/google/start'){
   if(!legacyReady(env)||req.method!=='POST'||req.headers.get('Origin')!==new URL(req.url).origin||req.headers.get('Content-Type')!=='application/json')return {response:reply('Acceso no disponible.',403)}

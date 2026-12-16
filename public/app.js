@@ -233,16 +233,21 @@ $('firebaseLogin').onclick=async()=>{
  try{
   await firebaseModule.login($('remember').checked)
   accountChange=false
-  if(!await checkSession()||!googleUser)throw Error()
+  if(!await checkSession())return
+  if(!googleUser)throw Object.assign(Error(),{code:'pista/missing-session'})
   notifyTabs();openLogin()
  }catch(e){
   $('googleNotice').textContent=({
+   'pista/invalid-login':'Google no pudo confirmar tu cuenta. Vuelve a elegirla.',
+   'pista/unavailable':'Pista no pudo iniciar tu sesión. Inténtalo de nuevo en unos minutos.',
+   'pista/missing-session':'No se guardó tu sesión. Permite las cookies de Pista e inténtalo de nuevo.',
+   'auth/network-request-failed':'Revisa tu conexión y vuelve a intentarlo.',
    'auth/popup-closed-by-user':'Acceso cancelado. Puedes volver a intentarlo.',
    'auth/popup-blocked':'Permite ventanas emergentes para entrar con Google.',
    'auth/unauthorized-domain':'No se pudo iniciar sesión. Inténtalo más tarde.',
    'auth/operation-not-allowed':'El acceso con Google no está disponible por ahora.',
    'auth/configuration-not-found':'El acceso con Google no está disponible por ahora.'
-  })[e.code]||'No se pudo iniciar sesión. Reintenta en tu navegador habitual.'
+  })[e.code]||'No se pudo iniciar sesión. Revisa tu conexión y vuelve a intentarlo.'
  }finally{accountChange=false;$('firebaseLogin').disabled=false}
 }
 let googleInit,googleAttempt=0,googleLoading=false,googleIssued=0
