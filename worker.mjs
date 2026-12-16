@@ -1,5 +1,6 @@
 import {googleAccount,googleReady,legacyReady} from './google.mjs'
 import {garminWorkout,deliver} from './garmin.mjs'
+import {connections,credentials,grant} from './connections.mjs'
 const enc=new TextEncoder()
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)))
@@ -83,15 +84,23 @@ export default {async fetch(req,env){
   intervals:{id:env.INTERVALS_CLIENT_ID,secret:env.INTERVALS_CLIENT_SECRET,callback:'/api/callback',authorize:'https://intervals.icu/oauth/authorize',token:'https://intervals.icu/api/oauth/token',revoke:'https://intervals.icu/api/v1/disconnect-app'},
   garmin:{id:env.GARMIN_CLIENT_ID,secret:env.GARMIN_CLIENT_SECRET,callback:'/api/garmin/callback',authorize:'https://connect.garmin.com/oauth2Confirm',token:'https://diauth.garmin.com/di-oauth2-service/oauth/token',revoke:'https://apis.garmin.com/wellness-api/rest/user/registration'}
  }
- const available=Object.keys(routes).filter(k=>secure&&routes[k].id&&routes[k].secret&&(k!=='garmin'||env.DB))
+ const providers=Object.keys(routes)
  const direct=path.startsWith('/api/garmin/')
  const provider=direct?'garmin':'intervals',cfg=routes[provider]
  try{
  const google=await googleAccount(req,env,{path,headers,cookie,reply,redirect,random,digest:async x=>b64(await hash(x))})
  if(google.response)return google.response
- const sports=secure?await read('pista'):{}
+ const vault=google.sid&&secure?await connections(env,google.owner):null
+ const saved=vault?.data||{}
+ const custom=providers.filter(k=>saved[k]?.app)
+ for(const k of custom)Object.assign(routes[k],saved[k].app)
+ const available=providers.filter(k=>secure&&routes[k].id&&routes[k].secret&&(k!=='garmin'||env.DB))
+ const accounts=available.filter(k=>saved[k]?.auth?.expires>Date.now()||saved[k]?.auth?.until>Date.now())
+ const selected=accounts.includes(saved.selected)?saved.selected:accounts[0]
+ const browserSid=vault?.version?b64(await hash(google.sid+':'+vault.version)):google.sid
+ const sports=vault?{...saved[selected]?.auth,provider:selected,sid:browserSid,googleSid:google.sid}:secure?await read('pista'):{}
  const linked=sports.token&&sports.googleSid===google.sid&&(sports.personal?personal:available.includes(sports.provider||'intervals'))
- const session=linked?sports:google.sid?{owner:google.owner,sid:google.sid,provider:'google'}:{}
+ const session=linked?sports:google.sid?{owner:google.owner,sid:browserSid,provider:'google'}:{}
  const current=session.provider||'intervals'
  if(path==='/api/status'){
   if(url.searchParams.get('check')==='1'&&env.DB){
@@ -101,6 +110,10 @@ export default {async fetch(req,env){
    }catch{headers.set('X-Pista-DB','error')}
   }
   headers.set('X-Pista-Providers',available.join(','))
+  if(vault){
+   headers.set('X-Pista-Linked',accounts.join(','))
+   headers.set('X-Pista-Custom',custom.join(','))
+  }
   headers.set('X-Pista-Config',[personal?'personal':'',secure?'session':'',env.DB?'db':'',googleReady(env)?'google':'',env.DB&&!legacyReady(env)?'firebase':'',...Object.keys(routes).filter(k=>routes[k].id&&routes[k].secret)].filter(Boolean).join(','))
   if(google.sid)headers.set('X-Pista-Identity','google')
   if(session.sid&&(linked||google.sid)){
@@ -111,24 +124,25 @@ export default {async fetch(req,env){
   return reply(personal||available.length||googleReady(env)?'off':'demo')
  }
  if(path==='/api/login'||path==='/api/garmin/login'||path===cfg.callback){
-  if(!available.includes(provider)||req.method!=='GET')return reply('Conexión sin configurar en el Worker.',503)
-  if(session.token&&session.sid&&available.includes(current))return redirect('/?auth=active')
+  if(!available.includes(provider)||req.method!=='GET')return redirect('/?auth=error')
+  if(vault?accounts.includes(provider):linked)return redirect('/?auth=active')
   const redirect_uri=url.origin+cfg.callback
   if(path.endsWith('/login')){
    const state=random(),verifier=random()
-   cookie('flow',await seal(env,{state,verifier,provider,googleSid:google.sid},600),600)
+   cookie('flow',await seal(env,{state,verifier,provider,googleSid:browserSid},600),600)
    const params=new URLSearchParams({client_id:cfg.id,redirect_uri,state,code_challenge:b64(await hash(verifier)),code_challenge_method:'S256',
     ...(direct?{response_type:'code'}:{scope:'CALENDAR:WRITE'})})
    return redirect(cfg.authorize+'?'+params)
   }
   const flow=await read('flow'),code=url.searchParams.get('code')
   cookie('flow','',0)
-  if(flow.googleSid!==google.sid||!code||flow.provider!==provider||!flow.state||flow.state!==url.searchParams.get('state'))return redirect('/?auth=error')
+  if(flow.googleSid!==browserSid||!code||flow.provider!==provider||!flow.state||flow.state!==url.searchParams.get('state'))return redirect('/?auth=error')
   const res=await fetch(cfg.token,{method:'POST',redirect:'error',body:new URLSearchParams({client_id:cfg.id,client_secret:cfg.secret,code,code_verifier:flow.verifier,...(direct?{grant_type:'authorization_code',redirect_uri}:{})})})
   if(!res.ok)return redirect('/?auth=error')
   const info=await res.json()
-  if(!info.access_token)return redirect('/?auth=error')
-  let uid=info.athlete?.id,ttl=2592000
+  const auth=grant(provider,info)
+  if(!auth)return redirect('/?auth=error')
+  let uid=info.athlete?.id
   if(direct){
    const get=async key=>{
     const r=await fetch('https://apis.garmin.com/wellness-api/rest/user/'+key,{redirect:'error',headers:{Authorization:'Bearer '+info.access_token}})
@@ -138,11 +152,18 @@ export default {async fetch(req,env){
    const grants=await get('permissions')
    if(!Array.isArray(grants)||!grants.flat().includes('WORKOUT_IMPORT'))return redirect('/?auth=permission')
    uid=(await get('id')).userId
-   ttl=Math.min(ttl,Number(info.expires_in)-60)
-   if(!Number.isInteger(ttl)||ttl<1)return redirect('/?auth=error')
   }else if(!String(info.scope).split(/[, ]+/).includes('CALENDAR:WRITE'))return redirect('/?auth=permission')
   if(!uid)return redirect('/?auth=error')
   const owner=b64(await hash('pista:'+provider+':'+uid))
+  if(vault){
+   saved[provider]={...saved[provider],auth:{...auth,owner}}
+   saved.selected=provider
+   if(!await vault.save())return redirect('/?auth=error')
+   cookie('pista','',0)
+   return redirect('/?auth=ok')
+  }
+  const ttl=Math.min(2592000,Math.floor((auth.expires-Date.now())/1000))
+  if(ttl<1)return redirect('/?auth=error')
   const sealed=await seal(env,{provider,token:info.access_token,owner,sid:random(),googleSid:google.sid},ttl)
   if(sealed.length>3900)return redirect('/?auth=error')
   cookie('pista',sealed,ttl)
@@ -172,10 +193,65 @@ export default {async fetch(req,env){
   cookie('pista','',0);cookie('flow','',0)
   return reply('ok')
  }
+ const stale=()=>{
+  headers.set('X-Pista-Stale','1')
+  return reply('Cambió la conexión. Vuelve a revisar tu cuenta.',409)
+ }
+ if(path==='/api/connection'){
+  if(!vault)return reply('Inicia sesión en Pista para guardar tus conexiones.',403)
+  let input
+  try{
+   const text=await req.text()
+   requireValue(text.length<=4096)
+   input=JSON.parse(text)
+   requireValue(providers.includes(input.provider))
+  }catch{return reply('Revisa la conexión elegida.',400)}
+  const k=input.provider
+  if(input.action==='select'){
+   if(!accounts.includes(k))return reply('Vincula primero esta cuenta.',409)
+   saved.selected=k
+  }else{
+   if(accounts.includes(k))return reply('Desvincula primero esta cuenta.',409)
+   if(input.action==='save'){
+    const app=credentials(input)
+    if(!app)return reply('Revisa el ID y el secreto de la aplicación.',400)
+    saved[k]={app}
+   }else if(input.action==='remove'&&saved[k]?.app)delete saved[k]
+   else return reply('Solicitud inválida.',400)
+  }
+  if(!await vault.save())return stale()
+  cookie('flow','',0)
+  return reply('ok')
+ }
+ async function reconnect(message){
+  if(vault){
+   delete saved[current].auth
+   if(!await vault.save())return stale()
+  }
+  cookie('pista','',0)
+  return reply(message,401)
+ }
+ if(vault&&linked&&current==='garmin'&&session.expires<=Date.now()&&['/api/send','/api/logout'].includes(path)){
+  const route=routes.garmin
+  const res=await fetch(route.token,{method:'POST',redirect:'error',body:new URLSearchParams({
+   grant_type:'refresh_token',client_id:route.id,client_secret:route.secret,refresh_token:session.refresh
+  })})
+  if([400,401,403].includes(res.status))return await reconnect('Vuelve a vincular Garmin para continuar.')
+  const renewed=res.ok&&grant(current,await res.json(),session.owner)
+  if(!renewed)return reply('Garmin no respondió. Inténtalo de nuevo más tarde.',502)
+  saved.garmin.auth=renewed
+  if(!await vault.save({renew:true}))return stale()
+  session.token=renewed.token
+ }
  if(path==='/api/logout'){
   if(!linked)return reply('No hay destino vinculado.',409)
   const res=await fetch(routes[current].revoke,{method:'DELETE',redirect:'error',headers:{Authorization:'Bearer '+session.token}})
   if(!res.ok&&![401,404].includes(res.status))return reply('No se pudo revocar la conexión.',502)
+  if(vault){
+   delete saved[current]
+   delete saved.selected
+   if(!await vault.save())return stale()
+  }
   cookie('pista','',0);cookie('flow','',0);return reply('ok')
  }
  if(!linked&&path!=='/api/favorites')return reply('Vincula Garmin o Intervals.icu para programar.',409)
@@ -210,15 +286,16 @@ export default {async fetch(req,env){
  if(current==='garmin'){
   const payload=garminWorkout(data.series,workout.name)
   const result=await deliver({db:env.DB,owner:session.owner,token:session.token,workout:payload,date:data.date,ref:b64(await hash(JSON.stringify([data.date,payload]))),reply})
-  if(result.status===401){cookie('pista','',0);return reply('Vuelve a conectar Garmin y revisa el calendario.',401)}
+  if(result.status===401)return await reconnect('Vuelve a conectar Garmin y revisa el calendario.')
   return result
  }
  workout.external_id='pista-'+b64(await hash(JSON.stringify(workout))).slice(0,24)
  const result=await fetch('https://intervals.icu/api/v1/athlete/0/events/bulk?upsert=true',{method:'POST',redirect:'error',headers:{Authorization:session.personal?basic(session.token):'Bearer '+session.token,'Content-Type':'application/json'},body:JSON.stringify([workout])})
- if([401,403].includes(result.status)){cookie('pista','',0);return reply('Reconecta Intervals.icu y permite modificar el calendario.',401)}
+ if([401,403].includes(result.status))return await reconnect('Reconecta Intervals.icu y permite modificar el calendario.')
  if(!result.ok)return reply('Intervals.icu rechazó el envío. Revisa tu calendario.',502)
- const saved=await result.json()
- if(!Array.isArray(saved)||!saved[0]?.id)return reply('Sin confirmación. Revisa el calendario de Intervals.icu.',502)
+ const events=await result.json()
+ if(!Array.isArray(events)||!events[0]?.id||events[0].external_id&&events[0].external_id!==workout.external_id||
+    events[0].start_date_local&&events[0].start_date_local.slice(0,10)!==data.date)return reply('Sin confirmación. Revisa el calendario de Intervals.icu.',502)
  return reply('Programado en Intervals.icu. Comprueba la sincronización en Garmin Connect.')
- }catch{return path===cfg.callback?redirect('/?auth=error'):reply('Sin confirmación del servicio. Revisa tu calendario.',502)}
+ }catch{return path===cfg.callback?redirect('/?auth=error'):reply(path==='/api/send'?'Sin confirmación del servicio. Revisa tu calendario.':'No se pudo comprobar la cuenta. Inténtalo de nuevo.',502)}
 }}

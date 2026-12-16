@@ -324,3 +324,39 @@ test('Firebase signs in first, shows destinations and preserves draft',async()=>
  assert.equal(JSON.stringify(read('snapshot()')),draft)
  assert.equal(read('googleUser'),true)
 })
+
+test('A signed-in runner can enter private app credentials in Pista without putting them in a draft or URL',async()=>{
+ let saved=false
+ const store=new Map(),paths=[]
+ const location={protocol:'https:',origin:'https://pista.example',hostname:'pista.example',hash:'#conexiones',pathname:'/',assign:path=>paths.push(path)}
+ const sessionStorage={setItem:(k,v)=>store.set(k,v),getItem:k=>store.get(k),removeItem:k=>store.delete(k)}
+ const fetch=async(path,options)=>{
+  if(path==='/api/favorites')return Response.json([])
+  if(path==='/api/connection'){
+   assert.equal(options.headers['X-Pista-Session'],'before')
+   assert.deepEqual(JSON.parse(options.body),{provider:'intervals',action:'save',clientId:'client',clientSecret:'sample-secret'})
+   saved=true
+   return new Response('ok')
+  }
+  return new Response('ok',{headers:{'X-Pista-Config':'google,db,session,firebase','X-Pista-Session':saved?'after':'before','X-Pista-Provider':'google','X-Pista-Identity':'google','X-Pista-Providers':saved?'intervals':'','X-Pista-Custom':saved?'intervals':''}})
+ }
+ const {get}=editor({fetch,sessionStorage,location})
+ await new Promise(r=>setImmediate(r))
+ assert.equal(get('noDest').hidden,true)
+ assert.equal(get('linkGarmin').textContent,'Configurar Garmin')
+ get('linkGarmin').onclick()
+ assert.equal(get('returnUri').textContent,location.origin+'/api/garmin/callback')
+ get('clientSecret').value='temporary'
+ get('cancelKeys').onclick()
+ assert.equal(get('clientSecret').value,'')
+ get('linkIntervals').onclick()
+ assert.equal(get('returnUri').textContent,location.origin+'/api/callback')
+ get('clientId').value='client'
+ get('clientSecret').value='sample-secret'
+ await get('connectionForm').onsubmit({preventDefault(){}})
+ assert.equal(saved,true)
+ assert.equal(get('clientSecret').value,'')
+ assert.equal(get('intervalsKeys').hidden,false)
+ assert.deepEqual(paths,['/api/login'])
+ assert.doesNotMatch(store.get('draft'),/sample-secret/)
+})

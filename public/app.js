@@ -132,6 +132,12 @@ try{
  const res=await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sid},body:JSON.stringify(payload)})
  const text=await res.text()
  if(sid!==sessionId)return
+ if(res.status===401&&googleUser&&!res.headers.get('X-Pista-Stale')){
+  await checkSession()
+  if(!googleUser)clearPersonal()
+  openLogin();$('linkMessage').textContent=text;notifyTabs()
+  return
+ }
  if(res.status===401||res.headers.get('X-Pista-Stale')){
   clearPersonal();state(false);openLogin()
   $('linkMessage').textContent=text
@@ -182,6 +188,9 @@ $('apply').onclick=()=>{
  $('timer').close();refresh()
 }
 let googleUser=false,provider='',available=[],config=[],hasWorker=false,serverError=false
+let linkedAccounts=[],customKeys=[],keyRoute=''
+const canConfigure=()=>googleUser&&config.includes('session')&&config.includes('db')
+const providerName=route=>route==='garmin'?'Garmin Connect':'Intervals.icu'
 let accountPage='',checking=false,accountChange=false,dbCheck=''
 const sitePreview=location.protocol==='file:'||location.hostname?.endsWith('.chatgpt.site')
 const routeName=()=>['#configuracion','#conexiones'].includes(location.hash)?'account':''
@@ -195,6 +204,7 @@ function state(ok){
  if(ok&&config.includes('db'))syncFavorites('list')
 }
 function clearPersonal(){
+ closeKeys()
  sessionId='';provider='';connected=false;fav=[]
  for(const id of ['timer','builder'])if($(id).open)$(id).close()
  try{sessionStorage.removeItem('draft');sessionStorage.removeItem('pista-return')}catch{}
@@ -204,13 +214,74 @@ function clearPersonal(){
  calendar();list();load(options()[0])
 }
 function connect(route){
- if(!available.includes(route)||connected||busy||checking||accountChange||serverError||(config.includes('google')&&!googleUser))return
+ if(!available.includes(route)||linkedAccounts.includes(route)||busy||checking||accountChange||serverError||(config.includes('google')&&!googleUser))return
  if($('send').disabled){$('linkMessage').textContent='Corrige el bloque activo para guardar tu borrador.';return}
  try{
-  sessionStorage.setItem('draft',JSON.stringify({series:snapshot(),date:iso(dates[selected]),tab,active,route,at:Date.now()}))
+  sessionStorage.setItem('draft',JSON.stringify({series:snapshot(),date:iso(dates[selected]),tab,active,route,sid:sessionId,at:Date.now()}))
  }catch{$('linkMessage').textContent='Permite el almacenamiento de sesión para conservar el entreno.';return}
  location.assign(route==='garmin'?'/api/garmin/login':'/api/login')
 }
+function closeKeys(){
+ keyRoute=''
+ $('clientId').value=$('clientSecret').value=''
+ $('connectionForm').hidden=true
+ $('connectionError').textContent=''
+}
+function showKeys(route){
+ if(!canConfigure()||accountChange||checking||busy||serverError)return
+ closeKeys()
+ keyRoute=route
+ const direct=route==='garmin',label=providerName(route)
+ $('keyHelp').textContent='Ingresa las claves de tu aplicación de '+label+'. Se guardarán cifradas en tu cuenta de Pista.'
+ $('appInstructions').textContent=direct?'Solicita acceso a Training API con permiso para publicar entrenos. La clave personal de Garmin solo permite leer datos.':'Registra una aplicación con permiso para escribir en el calendario. Usa las credenciales de la aplicación, nunca tu clave personal.'
+ $('registerApp').href=direct?'https://developer.garmin.com/gc-developer-program/overview/':'https://intervals.icu/oauth/apply'
+ $('registerApp').textContent='Abrir '+label
+ $('returnUri').textContent=location.origin+(direct?'/api/garmin/callback':'/api/callback')
+ $('copyUri').textContent='Copiar dirección'
+ $('keyDetails').open=false
+ $('removeKeys').hidden=!customKeys.includes(route)
+ $(route+'Card').append($('connectionForm'))
+ $('connectionForm').hidden=false
+ $('linkMessage').textContent=''
+ renderAccount()
+ $('clientId').focus()
+}
+$('copyUri').onclick=async()=>{
+ try{await navigator.clipboard.writeText($('returnUri').textContent);$('copyUri').textContent='Dirección copiada'}
+ catch{$('copyUri').textContent='Selecciona y copia la dirección de arriba'}
+}
+$('cancelKeys').onclick=()=>{closeKeys();renderAccount()}
+async function changeConnection(action,route){
+ if(!canConfigure()||accountChange||checking||busy||serverError)return
+ const input={action,provider:route}
+ if(action==='save'){
+  input.clientId=$('clientId').value.trim()
+  input.clientSecret=$('clientSecret').value.trim()
+  $('clientSecret').value=''
+ }
+ accountChange=true
+ const message=action==='select'?$('linkMessage'):$('connectionError')
+ message.textContent=action==='save'?'Guardando…':'Actualizando…'
+ renderAccount()
+ try{
+  const res=await fetch('/api/connection',{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sessionId},body:JSON.stringify(input)})
+  if(res.status===401||res.headers.get('X-Pista-Stale')){
+   accountChange=false;closeKeys();await checkSession(true);openLogin()
+   $('linkMessage').textContent='Cambió tu sesión. Revisa tu cuenta.'
+   return
+  }
+  if(!res.ok){message.textContent=res.status===400?'Revisa el ID y el secreto de cliente.':'No se guardó el cambio. Inténtalo de nuevo.';return}
+  closeKeys()
+  accountChange=false
+  if(!await checkSession())return
+  notifyTabs()
+  if(action==='save')connect(route)
+  else $('linkMessage').textContent=action==='remove'?'Claves eliminadas.':'Enviarás tus entrenos a '+providerName(route)+'.'
+ }catch{message.textContent='No se confirmó el cambio. Revisa tu conexión.'}
+ finally{accountChange=false;renderAccount()}
+}
+$('connectionForm').onsubmit=e=>{e.preventDefault();return changeConnection('save',keyRoute)}
+$('removeKeys').onclick=()=>changeConnection('remove',keyRoute)
 let firebaseModule,firebaseLoading=false
 async function prepareFirebase(){
  if(firebaseLoading)return
@@ -325,7 +396,7 @@ function renderAccount(){
  const personal=config.includes('personal')
  const loginFirst=config.includes('google')&&!sessionId
  const showDest=!sitePreview&&!checking&&!serverError&&!loginFirst&&(!!sessionId||online)
- const noDest=showDest&&!personal&&!connected&&!available.length
+ const noDest=showDest&&!personal&&!connected&&!available.length&&!canConfigure()
  $('planner').hidden=!!accountPage
  $('auth').hidden=!accountPage
  $('accountView').hidden=accountPage!=='account'
@@ -337,27 +408,34 @@ function renderAccount(){
  $('destinations').hidden=!showDest
  $('noDest').hidden=!noDest
  $('accountHint').hidden=!connected
- $('accountHint').textContent=connected?'Conectado a '+(provider==='garmin'?'Garmin Connect':'Intervals.icu'):''
+ $('accountHint').textContent=connected?'Destino de tus entrenos · '+providerName(provider):''
  $('personalForm').hidden=!personal||connected||!showDest
  if(!accountPage||connected)$('personalKey').value=''
  $('star').hidden=personal
+ if(!accountPage||!googleUser||serverError)closeKeys()
+ for(const id of ['saveKeys','removeKeys','cancelKeys'])$(id).disabled=accountChange||checking
  for(const [route,label,id] of [['garmin','Garmin','linkGarmin'],['intervals','Intervals.icu','linkIntervals']]){
-  const linked=connected&&provider===route,ready=available.includes(route)
+  const active=connected&&provider===route,linked=active||linkedAccounts.includes(route),ready=available.includes(route)
   const personalRoute=personal&&route==='intervals'
-  const btn=$(id),card=$(route+'Card')
-  card.hidden=!showDest||(connected&&!linked)||(personal&&!personalRoute)
-  card.classList.toggle('unavailable',!linked&&!ready&&!personalRoute)
-  btn.textContent='Vincular '+label
-  btn.hidden=!showDest||linked||!ready
-  btn.disabled=busy||checking||accountChange||serverError||!ready
+  const btn=$(id),card=$(route+'Card'),keys=$(route+'Keys')
+  card.hidden=!showDest||(!canConfigure()&&!linked&&!ready&&!personalRoute)||(connected&&!canConfigure()&&!linked)||(personal&&!personalRoute)
+  card.classList.toggle('selected',active)
+  btn.textContent=linked?'Usar '+label:ready?'Vincular '+label:'Configurar '+label
+  btn.hidden=card.hidden||active||personalRoute||keyRoute===route
+  btn.disabled=busy||checking||accountChange||serverError
   btn.className='on'
-  $(route+'State').textContent=linked?'':ready||personalRoute?'':'No disponible'
-  btn.onclick=()=>connect(route)
+  $(route+'State').textContent=active?'Destino actual':linked?'Vinculado':customKeys.includes(route)?'Claves guardadas':''
+  btn.onclick=()=>linked?changeConnection('select',route):ready?connect(route):showKeys(route)
+  keys.hidden=card.hidden||linked||!canConfigure()||!ready||keyRoute===route
+  keys.disabled=btn.disabled
+  keys.textContent=customKeys.includes(route)?'Editar claves':'Usar mis propias claves'
+  keys.onclick=()=>showKeys(route)
  }
  $('bridgeSteps').hidden=!(connected&&provider==='intervals')
  $('manageAccount').hidden=!sessionId
  $('returnEditor').textContent=connected?'Volver al entreno':'Continuar al entreno'
  $('revokeOptions').hidden=!connected||personal
+ $('logout').textContent='Desvincular '+providerName(provider)
  googlePanel()
  $('googleCard').hidden=$('googleCard').hidden||checking||serverError
 }
@@ -388,8 +466,9 @@ async function disconnect(revoke){
  try{
   const res=await fetch(revoke?'/api/logout':'/api/signout',{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sessionId},body:'{}'})
   if(res.ok||res.status===401){
-   if(revoke&&googleUser&&res.ok){
+   if(revoke&&googleUser){
     accountChange=false;await checkSession()
+    if(!googleUser)clearPersonal()
    }else{
     clearPersonal();state(false)
     try{sessionStorage.removeItem('pista-guest')}catch{}
@@ -431,6 +510,8 @@ async function checkSession(revisit=false){
   if(result==='ok'&&(!nextSid||!['garmin','intervals','google'].includes(nextProvider)))throw Error()
   googleUser=res.headers.get('X-Pista-Identity')==='google'
   available=(res.headers.get('X-Pista-Providers')||'').split(',').filter(Boolean)
+  linkedAccounts=(res.headers.get('X-Pista-Linked')||'').split(',').filter(Boolean)
+  customKeys=(res.headers.get('X-Pista-Custom')||'').split(',').filter(Boolean)
   config=(res.headers.get('X-Pista-Config')||'').split(',').filter(Boolean)
   hasWorker=true;serverError=false;dbCheck=res.headers.get('X-Pista-DB')||''
  }catch{
@@ -476,7 +557,7 @@ async function start(){
  try{
   const draft=JSON.parse(sessionStorage.getItem('draft'));sessionStorage.removeItem('draft')
   const i=dates.findIndex(d=>iso(d)===draft.date)
-  if(auth!=='active'&&i>=0&&Date.now()-draft.at<600000&&(!connected||draft.route===provider)){
+  if(auth!=='active'&&i>=0&&Date.now()-draft.at<600000&&(!connected||draft.route===provider||draft.sid===sessionId)){
    selected=i;tab=draft.tab;mixed=!!draft.series.blocks;calendar();list();latest=null;checkpoints=[]
    load(draft.series,draft.active>0&&draft.active<(draft.series.blocks?.length||1)?draft.active:0)
   }

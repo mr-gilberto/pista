@@ -138,3 +138,133 @@ test('Firebase Google requires project, verified provider, fresh token and isola
  await request('signout',{});uid='runner'
  await enter();await request('status');assert.deepEqual(await fav('list'),[series])
 })
+
+test('Private app credentials and grants survive signout, isolate both athletes and allow only the selected destination',async t=>{
+ const {env,db,request,login,jar}=server(t)
+ env.SESSION_SECRET='s'.repeat(48)
+ const status=()=>request('status')
+ const change=(action,provider,extra)=>request('connection',{action,provider,...extra})
+ const save=provider=>change('save',provider,{clientId:provider+'-private-id',clientSecret:provider+'-private-secret'})
+ assert.equal((await save('intervals')).status,401)
+ await login(true)
+ await status()
+ for(const invalid of [{provider:'other'},{clientSecret:''},{clientId:'https://foreign.example'},{clientSecret:'a\nb'}]){
+  assert.equal((await change('save','intervals',{clientId:'id',clientSecret:'secret',...invalid})).status,400)
+ }
+ const sent=[]
+ let revoked=false
+ globalThis.fetch.mock.mockImplementation(async(url,opt)=>{
+  if(url==='https://www.googleapis.com/oauth2/v3/certs')return Response.json({keys:[key]})
+  const provider=new URL(url).hostname==='intervals.icu'?'intervals':'garmin'
+  if(opt.redirect!=='error')throw Error()
+  if(url.endsWith('/token')){
+   if(opt.body.get('client_id')!==provider+'-private-id'||opt.body.get('client_secret')!==provider+'-private-secret'||!opt.body.get('code_verifier'))throw Error()
+   return Response.json({access_token:provider+'-grant',scope:'CALENDAR:WRITE',athlete:{id:'athlete1'},expires_in:3600})
+  }
+  if(opt.headers.Authorization!=='Bearer '+provider+'-grant')throw Error()
+  if(url.endsWith('/permissions'))return Response.json(['WORKOUT_IMPORT'])
+  if(url.endsWith('/id'))return Response.json({userId:'athlete2'})
+  if(opt.method==='DELETE'){revoked=provider;return new Response(null,{status:204})}
+  if(url.endsWith('/workout/v2')){sent.push(provider);return Response.json({workoutId:45})}
+  if(url.endsWith('/schedule/'))return new Response(null,{status:204})
+  if(url.includes('/schedule?'))return Response.json([{workoutId:45,date}])
+  if(url.includes('/events/bulk')){
+   sent.push(provider)
+   return Response.json([{...JSON.parse(opt.body)[0],id:123}])
+  }
+  throw Error()
+ })
+ for(const route of ['intervals','garmin']){
+  const saved=await save(route)
+  assert.equal(saved.status,200)
+  assert.equal((await save(route)).status,409)
+  const account=await status()
+  assert.ok(account.headers.get('X-Pista-Custom').includes(route))
+  assert.doesNotMatch(JSON.stringify([...account.headers]),/private-id|private-secret|grant/)
+  const prefix=route==='garmin'?'garmin/':''
+  const auth=new URL((await request(prefix+'login')).headers.get('location'))
+  assert.equal(auth.searchParams.get('client_id'),route+'-private-id')
+  assert.ok(!auth.href.includes('private-secret'))
+  const result=await request(prefix+'callback?code=abc&state='+auth.searchParams.get('state'))
+  assert.equal(result.headers.get('location'),'/?auth=ok')
+  assert.equal((await status()).headers.get('X-Pista-Provider'),route)
+  assert.equal((await change('remove',route)).status,409)
+ }
+ assert.equal((await status()).headers.get('X-Pista-Linked'),'intervals,garmin')
+ assert.doesNotMatch(JSON.stringify(db.prepare('SELECT * FROM connections').all()),/private-id|private-secret|grant/)
+ assert.doesNotMatch(JSON.stringify(jar),/private-id|private-secret|grant/)
+ await request('signout',{})
+ await login(true,{sub:'runner-b'})
+ assert.equal((await status()).headers.get('X-Pista-Custom'),'')
+ assert.equal((await status()).headers.get('X-Pista-Linked'),'')
+ assert.equal((await change('select','garmin')).status,409)
+ assert.equal((await request('send',{})).status,409)
+ await request('signout',{})
+ await login(true)
+ assert.equal((await status()).headers.get('X-Pista-Provider'),'garmin')
+ const date=new Date().toISOString().slice(0,10)
+ const send=provider=>request('send',{provider,date,tz:'UTC',series:{n:2,u:'m',w:400,t:400,r:'s',a:45,h:0,c:0,z:0,kind:'recovery'}})
+ assert.equal((await send('intervals')).status,409)
+ assert.equal((await send('garmin')).status,200)
+ assert.equal((await change('select','intervals')).status,200)
+ assert.equal((await status()).headers.get('X-Pista-Provider'),'intervals')
+ assert.equal((await send('intervals')).status,200)
+ assert.deepEqual(sent,['garmin','intervals'])
+ assert.equal((await request('logout',{})).status,200)
+ assert.equal(revoked,'intervals')
+ const remaining=await status()
+ assert.equal(remaining.headers.get('X-Pista-Provider'),'garmin')
+ assert.equal(remaining.headers.get('X-Pista-Custom'),'garmin')
+ assert.equal(remaining.headers.get('X-Pista-Linked'),'garmin')
+})
+
+test('A changed client invalidates a pending authorization and the stored keys can be deleted',async t=>{
+ const {request,env,login,jar}=server(t)
+ env.SESSION_SECRET='x'.repeat(40)
+ await login(true);await request('status')
+ const config={action:'save',provider:'intervals',clientId:'my-app',clientSecret:'test-secret'}
+ await request('connection',config);await request('status')
+ const state=new URL((await request('login')).headers.get('location')).searchParams.get('state')
+ const pending=jar['__Host-flow']
+ await request('connection',{...config,clientId:'different-app'})
+ await request('status')
+ jar['__Host-flow']=pending
+ assert.equal((await request('callback?code=granted&state='+state)).headers.get('location'),'/?auth=error')
+ assert.equal((await request('connection',{action:'remove',provider:'intervals'})).status,200)
+ assert.equal((await request('status')).headers.get('X-Pista-Providers'),'')
+})
+
+test('Garmin renews an expired access token without changing the user or saving plaintext secrets',async t=>{
+ const {env,login,request,db}=server(t)
+ env.SESSION_SECRET='m'.repeat(40)
+ env.GARMIN_CLIENT_ID='shared-client'
+ env.GARMIN_CLIENT_SECRET='shared-secret'
+ const now=Date.now()
+ const time=t.mock.method(Date,'now',()=>now)
+ await login(true)
+ const state=new URL((await request('garmin/login')).headers.get('Location')).searchParams.get('state')
+ const tokens=[]
+ globalThis.fetch.mock.mockImplementation(async(url,opts)=>{
+  if(url.endsWith('/token')){
+   const renewal=opts.body.get('grant_type')==='refresh_token'
+   if(renewal)tokens.push(opts.body.get('refresh_token'))
+   return Response.json({access_token:renewal?'new-grant':'first-grant',expires_in:120,refresh_token:renewal?'next-refresh':'first-refresh',refresh_token_expires_in:86400})
+  }
+  if(url.endsWith('/permissions'))return Response.json(['WORKOUT_IMPORT'])
+  if(url.endsWith('/id'))return Response.json({userId:'athlete'})
+  if(opts.method==='DELETE'){
+   tokens.push(opts.headers.Authorization)
+   return new Response(null,{status:204})
+  }
+  throw Error()
+ })
+ assert.equal((await request('garmin/callback?state='+state+'&code=x')).headers.get('location'),'/?auth=ok')
+ const sid=(await request('status')).headers.get('X-Pista-Session')
+ time.mock.mockImplementation(()=>now+180000)
+ assert.equal((await request('status')).headers.get('X-Pista-Provider'),'garmin')
+ assert.equal((await request('send',{})).status,400)
+ assert.equal((await request('status')).headers.get('X-Pista-Session'),sid)
+ assert.doesNotMatch(JSON.stringify(db.prepare('SELECT * FROM connections').all()),/grant|next-refresh/)
+ assert.equal((await request('logout',{})).status,200)
+ assert.deepEqual(tokens,['first-refresh','Bearer new-grant'])
+})

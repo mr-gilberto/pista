@@ -196,7 +196,18 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #12
 #auth #googleNotice:empty,#auth #linkMessage:empty,#auth #personalMsg:empty{display:none}
 #auth .accountLink{display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid #c6cec7;border-radius:11px;color:#214c38;text-decoration:none}
 #auth #bridgeSteps{border-top:1px solid #e1e6df;margin-top:14px;padding-top:5px}
-#auth .provider.unavailable{background:#f8f9f6}
+#auth .provider{border:1px solid #dce1dc;border-radius:18px}
+#auth .provider.selected{border-color:#8fb779}
+#auth .provider.selected small{color:#235e34}
+#auth .provider .secondary{background:transparent;color:#315247;border:none;margin-top:4px}
+#auth #connectionForm{border-top:1px solid #dce1dc;margin-top:12px;padding-top:4px}
+#connectionForm label{display:block;margin:14px 0;font-weight:600}
+#connectionForm input{font-weight:400}
+#connectionForm a{display:inline-block;padding:8px 0;font-weight:600}
+#connectionForm summary{padding:8px 0;color:#315247;font-size:14px}
+#auth #connectionError{color:#8b2716}
+#connectionError:empty{display:none}
+#auth #returnUri{display:block;font:13px/1.5 monospace;overflow-wrap:anywhere;padding:10px;background:#f4f5f0;border-radius:10px;user-select:all}
 #auth button:disabled{opacity:.55;cursor:default}
 body:has(#auth:not([hidden])){padding-bottom:0}
 @media(max-width:600px){#auth{padding-top:18px}#auth h1{margin-top:32px}#auth .accountHead strong{font-size:23px}}
@@ -251,10 +262,11 @@ body:has(#auth:not([hidden])){padding-bottom:0}
     <div class=row><h2>Garmin Connect</h2><small id=garminState></small></div>
     <p>Envía tus entrenos directamente a Garmin.</p>
     <button class=on id=linkGarmin>Vincular Garmin</button>
+    <button class=secondary id=garminKeys hidden>Editar claves</button>
    </div>
    <div class=provider id=intervalsCard hidden>
     <div class=row><h2>Intervals.icu</h2><small id=intervalsState></small></div>
-    <p>Envía tus entrenos al reloj a través de Intervals.icu.</p>
+    <p>Programa tus entrenos en el calendario de Intervals.icu.</p>
     <form id=personalForm hidden autocomplete=off>
      <label>Tu clave de Intervals.icu<input type=password id=personalKey autocomplete=off required maxlength=512></label>
      <p><a href="https://intervals.icu/settings" target=_blank rel=noreferrer>Obtener mi clave</a> en los ajustes de Intervals.icu.</p>
@@ -262,11 +274,29 @@ body:has(#auth:not([hidden])){padding-bottom:0}
      <p role=status id=personalMsg></p>
     </form>
     <button class=on id=linkIntervals>Vincular Intervals.icu</button>
+    <button class=secondary id=intervalsKeys hidden>Editar claves</button>
     <div id=bridgeSteps hidden>
      <p>Si es tu primera vez, conecta tu reloj en Intervals.icu y activa <b>Upload planned workouts</b> para carrera.</p>
      <a id=intervalsSettings class=accountLink href="https://intervals.icu/settings" rel=noreferrer>Configurar mi reloj</a>
     </div>
    </div>
+   <form id=connectionForm hidden autocomplete=off>
+    <p id=keyHelp></p>
+    <label>ID de cliente<input id=clientId required maxlength=256 autocapitalize=none spellcheck=false autocomplete=off></label>
+    <label>Secreto de cliente<input id=clientSecret type=password required maxlength=512 autocomplete=new-password></label>
+    <details id=keyDetails>
+     <summary>¿Dónde consigo las claves?</summary>
+     <p id=appInstructions></p>
+     <a id=registerApp target=_blank rel=noopener></a>
+     <p>Usa esta dirección de retorno al registrar tu aplicación.</p>
+     <code id=returnUri></code>
+     <button class=secondary id=copyUri type=button>Copiar dirección</button>
+    </details>
+    <p id=connectionError role=alert></p>
+    <button class=on id=saveKeys>Guardar y vincular</button>
+    <button class=secondary type=button id=removeKeys hidden>Eliminar claves guardadas</button>
+    <button class=secondary type=button id=cancelKeys>Cancelar</button>
+   </form>
   </div>
   <p id=noDest hidden>El envío al reloj no está disponible por ahora.</p>
   <p role=status id=linkMessage></p>
@@ -274,7 +304,7 @@ body:has(#auth:not([hidden])){padding-bottom:0}
    <button class=cta id=returnEditor>Continuar al entreno</button>
    <div id=revokeOptions hidden>
     <button id=logout>Desvincular reloj</button>
-    <small>Se quitará el permiso de Pista en tu cuenta deportiva.</small>
+    <small>Se revocará el permiso y se borrarán las claves guardadas para este destino.</small>
    </div>
    <button id=signout>Cerrar sesión</button>
   </div>
