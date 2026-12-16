@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: pista-garmin
+    runtime: docker
+    plan: free
+    dockerfilePath: ./connector/Dockerfile
+    dockerContext: ./connector
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    buildFilter:
+      paths:
+        - connector/**
+    envVars:
+      - key: PISTA_PUBLIC_KEY
+        value: zi44KZt2BbwAQr-XI0B5YZS5YOBKn5Fwe6AymrhuXAg
