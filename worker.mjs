@@ -1,3 +1,4 @@
+import {garminWorkout,deliver} from './garmin.mjs'
 const enc=new TextEncoder()
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)))
@@ -74,37 +75,74 @@ export default {async fetch(req,env){
  const redirect=to=>{headers.set('Location',to);return reply('',303)}
  const cookie=(name,value,ttl)=>headers.append('Set-Cookie','__Host-'+name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+ttl)
  const read=name=>unseal(env,(req.headers.get('Cookie')||'').split(/; */).find(x=>x.startsWith('__Host-'+name+'='))?.split('=')[1])
- const ready=!!(env.INTERVALS_CLIENT_ID&&env.INTERVALS_CLIENT_SECRET&&env.SESSION_SECRET?.length>=32)
- if(!ready)return path==='/api/status'?reply('demo'):reply('Falta configurar Intervals.icu',503)
- try{
- if(path==='/api/login'&&req.method==='GET'){
-  const state=random(),verifier=random()
-  cookie('flow',await seal(env,{state,verifier},600),600)
-  const params=new URLSearchParams({client_id:env.INTERVALS_CLIENT_ID,redirect_uri:url.origin+'/api/callback',scope:'CALENDAR:WRITE',state,code_challenge:b64(await hash(verifier)),code_challenge_method:'S256'})
-  return redirect('https://intervals.icu/oauth/authorize?'+params)
+ const secure=env.SESSION_SECRET?.length>=32
+ const routes={
+  intervals:{id:env.INTERVALS_CLIENT_ID,secret:env.INTERVALS_CLIENT_SECRET,callback:'/api/callback',authorize:'https://intervals.icu/oauth/authorize',token:'https://intervals.icu/api/oauth/token',revoke:'https://intervals.icu/api/v1/disconnect-app'},
+  garmin:{id:env.GARMIN_CLIENT_ID,secret:env.GARMIN_CLIENT_SECRET,callback:'/api/garmin/callback',authorize:'https://connect.garmin.com/oauth2Confirm',token:'https://diauth.garmin.com/di-oauth2-service/oauth/token',revoke:'https://apis.garmin.com/wellness-api/rest/user/registration'}
  }
- if(path==='/api/callback'&&req.method==='GET'){
+ const available=Object.keys(routes).filter(k=>secure&&routes[k].id&&routes[k].secret&&(k!=='garmin'||env.DB))
+ const direct=path.startsWith('/api/garmin/')
+ const provider=direct?'garmin':'intervals',cfg=routes[provider]
+ try{
+ const session=secure?await read('pista'):{}
+ const current=session.provider||'intervals'
+ if(path==='/api/status'){
+  headers.set('X-Pista-Providers',available.join(','))
+  headers.set('X-Pista-Config',[secure?'session':'',env.DB?'db':'',...Object.keys(routes).filter(k=>routes[k].id&&routes[k].secret)].filter(Boolean).join(','))
+  if(session.token&&session.sid&&available.includes(current)){
+   headers.set('X-Pista-Session',session.sid)
+   headers.set('X-Pista-Provider',current)
+   return reply('ok')
+  }
+  return reply(available.length?'off':'demo')
+ }
+ if(path==='/api/login'||path==='/api/garmin/login'||path===cfg.callback){
+  if(!available.includes(provider)||req.method!=='GET')return reply('Conexión sin configurar en el Worker.',503)
+  const redirect_uri=url.origin+cfg.callback
+  if(path.endsWith('/login')){
+   const state=random(),verifier=random()
+   cookie('flow',await seal(env,{state,verifier,provider},600),600)
+   const params=new URLSearchParams({client_id:cfg.id,redirect_uri,state,code_challenge:b64(await hash(verifier)),code_challenge_method:'S256',
+    ...(direct?{response_type:'code'}:{scope:'CALENDAR:WRITE'})})
+   return redirect(cfg.authorize+'?'+params)
+  }
   const flow=await read('flow'),code=url.searchParams.get('code')
   cookie('flow','',0)
-  if(!code||!flow.state||flow.state!==url.searchParams.get('state'))return redirect('/?auth=error')
-  const res=await fetch('https://intervals.icu/api/oauth/token',{method:'POST',body:new URLSearchParams({client_id:env.INTERVALS_CLIENT_ID,client_secret:env.INTERVALS_CLIENT_SECRET,code,code_verifier:flow.verifier})})
+  if(!code||flow.provider!==provider||!flow.state||flow.state!==url.searchParams.get('state'))return redirect('/?auth=error')
+  const res=await fetch(cfg.token,{method:'POST',redirect:'error',body:new URLSearchParams({client_id:cfg.id,client_secret:cfg.secret,code,code_verifier:flow.verifier,...(direct?{grant_type:'authorization_code',redirect_uri}:{})})})
   if(!res.ok)return redirect('/?auth=error')
   const info=await res.json()
-  if(!info.access_token||!String(info.scope).split(/[, ]+/).includes('CALENDAR:WRITE'))return redirect('/?auth=error')
-  if(!info.athlete?.id)return redirect('/?auth=error')
-  const owner=b64(await hash('pista:intervals:'+info.athlete.id))
-  cookie('pista',await seal(env,{token:info.access_token,owner,sid:random()},2592000),2592000)
+  if(!info.access_token)return redirect('/?auth=error')
+  let uid=info.athlete?.id,ttl=2592000
+  if(direct){
+   const get=async key=>{
+    const r=await fetch('https://apis.garmin.com/wellness-api/rest/user/'+key,{redirect:'error',headers:{Authorization:'Bearer '+info.access_token}})
+    if(!r.ok)throw Error()
+    return r.json()
+   }
+   const grants=await get('permissions')
+   if(!Array.isArray(grants)||!grants.flat().includes('WORKOUT_IMPORT'))return redirect('/?auth=permission')
+   uid=(await get('id')).userId
+   ttl=Math.min(ttl,Number(info.expires_in)-60)
+   if(!Number.isInteger(ttl)||ttl<1)return redirect('/?auth=error')
+  }else if(!String(info.scope).split(/[, ]+/).includes('CALENDAR:WRITE'))return redirect('/?auth=permission')
+  if(!uid)return redirect('/?auth=error')
+  const owner=b64(await hash('pista:'+provider+':'+uid))
+  const sealed=await seal(env,{provider,token:info.access_token,owner,sid:random()},ttl)
+  if(sealed.length>3900)return redirect('/?auth=error')
+  cookie('pista',sealed,ttl)
   return redirect('/?auth=ok')
  }
- const session=await read('pista')
- if(path==='/api/status'){
-  if(session.token&&session.sid)headers.set('X-Pista-Session',session.sid)
-  return reply(session.token&&session.sid?'ok':'off')
- }
  if(req.method!=='POST'||req.headers.get('Origin')!==url.origin||req.headers.get('Content-Type')!=='application/json')return reply('Solicitud inválida',403)
- if(path==='/api/logout'){cookie('pista','',0);return reply('ok')}
- if(!session.token||!session.sid||!session.owner)return reply('Vuelve a conectar Intervals.icu.',401)
+
+ if(!session.token||!session.sid||!session.owner)return reply('Vuelve a vincular tu cuenta en Conexiones.',401)
  if(req.headers.get('X-Pista-Session')!==session.sid)return reply('Cambió la cuenta. Recarga antes de continuar.',409)
+ if(path==='/api/logout'){
+  const res=await fetch(routes[current].revoke,{method:'DELETE',redirect:'error',headers:{Authorization:'Bearer '+session.token}})
+  if(!res.ok&&![401,404].includes(res.status))return reply('No se pudo revocar la conexión.',502)
+  cookie('pista','',0);return reply('ok')
+ }
+ if(!available.includes(current))return reply('Conexión desactivada.',503)
  if(path==='/api/favorites'){
   if(!env.DB)return reply('Falta activar D1.',503)
   let data
@@ -129,8 +167,15 @@ export default {async fetch(req,env){
   return reply(JSON.stringify(rows.results.map(row=>JSON.parse(row.payload))))
  }
  if(path!=='/api/send')return reply('Ruta desconocida',404)
- let workout
- try{const text=await req.text();requireValue(text.length<16384);workout=event(JSON.parse(text))}catch{return reply('Revisa la fecha y los valores del entrenamiento.',400)}
+ let workout,data
+ try{const text=await req.text();requireValue(text.length<16384);data=JSON.parse(text);workout=event(data)}catch{return reply('Revisa la fecha y los valores del entrenamiento.',400)}
+ if(data.provider&&data.provider!==current)return reply('Cambió el destino. Recarga Pista.',409)
+ if(current==='garmin'){
+  const payload=garminWorkout(data.series,workout.name)
+  const result=await deliver({db:env.DB,owner:session.owner,token:session.token,workout:payload,date:data.date,ref:b64(await hash(JSON.stringify([data.date,payload]))),reply})
+  if(result.status===401){cookie('pista','',0);return reply('Vuelve a conectar Garmin y revisa el calendario.',401)}
+  return result
+ }
  workout.external_id='pista-'+b64(await hash(JSON.stringify(workout))).slice(0,24)
  const result=await fetch('https://intervals.icu/api/v1/athlete/0/events/bulk?upsert=true',{method:'POST',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},body:JSON.stringify([workout])})
  if([401,403].includes(result.status)){cookie('pista','',0);return reply('Reconecta Intervals.icu y permite modificar el calendario.',401)}
@@ -138,5 +183,5 @@ export default {async fetch(req,env){
  const saved=await result.json()
  if(!Array.isArray(saved)||!saved[0]?.id)return reply('Sin confirmación. Revisa el calendario de Intervals.icu.',502)
  return reply('Programado en Intervals.icu. Comprueba la sincronización en Garmin Connect.')
- }catch{return path==='/api/callback'?redirect('/?auth=error'):reply('Sin confirmación del servicio. Revisa tu calendario.',502)}
+ }catch{return path===cfg.callback?redirect('/?auth=error'):reply('Sin confirmación del servicio. Revisa tu calendario.',502)}
 }}

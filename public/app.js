@@ -5,7 +5,7 @@ const $=id=>document.getElementById(id), races=['5K','10K','21K','Maratón','★
 [[4,'m',2000,120],[3,'m',3000,180],[5,'s',480,120],[6,'v',4,90],[3,'s',720,180]],
 [[3,'m',5000,240],[4,'m',3000,180],[3,'s',1200,240],[5,'v',5,120],[2,'m',8000,300]]]
 let fav=[],tab=0,selected=0,busy=false,online=false
-try{fav=JSON.parse(localStorage.pista||'[]')}catch{}
+try{const items=JSON.parse(localStorage.pista||'[]');if(Array.isArray(items))fav=items}catch{}
 const clock=x=>Math.floor(x/60)+':'+String(x%60).padStart(2,'0'), read=(x,u)=>u==='s'?(/^\d{1,3}:[0-5]\d$/.test(x)?60*Number(x.split(':')[0])+Number(x.slice(-2)):NaN):Number(x)
 const val=(x,u)=>u==='s'?clock(x):u==='l'?'LAP':u==='v'?x+(x===1?' vuelta':' vueltas'):x+' m'
 const name=p=>p.n+' × '+val(p.w,p.u), key=p=>JSON.stringify(p)
@@ -82,16 +82,16 @@ let values=p.u==='m'?[200,400,800,1000,1600]:p.u==='s'?[30,60,120,180,300]:p.u==
 for(let x of values){let btn=document.createElement('button');btn.type='button';btn.className=x===p.w?'on':'';btn.textContent=p.u==='v'?x+' v':val(x,p.u);btn.onclick=()=>{$('w').value=p.u==='s'?clock(x):x;refresh()};$('quickset').append(btn)}
 $('star').textContent=fav.some(f=>key(f)===key(p))?'★':'☆';$('star').disabled=!ok
 document.querySelectorAll('.pick').forEach(b=>b.classList.toggle('on',b.dataset.k===templateKey(snapshot())))
-$('send').disabled=!ok||busy;$('send').textContent=(busy?'Programando…':connected?'Programar vía Intervals.icu':online?'Vincular para Garmin':'Cómo enviar a Garmin')+' · '+fmt(dates[selected],{day:'numeric',month:'short'})
+$('send').disabled=!ok||busy;$('send').textContent=(busy?'Programando…':connected?(provider==='garmin'?'Enviar a Garmin':'Programar vía Intervals.icu'):'Elegir destino')+' · '+fmt(dates[selected],{day:'numeric',month:'short'})
 paint()
 }
 $('editor').oninput=e=>{if(e.target.id==='rep')$('n').value=$('rep').value;if(e.target.id==='u')$('w').value=({m:400,v:1,s:'2:00',l:0})[$('u').value];if(e.target.id==='r')$('a').value=$('r').value==='s'?'1:00':200;refresh()}
 $('minus').onclick=()=>{$('n').stepDown();refresh()};$('plus').onclick=()=>{$('n').stepUp();refresh()}
 $('manual').onclick=()=>{load({n:1,u:'m',w:400,r:'s',a:60,t:400,h:0,c:0,kind:'recovery',z:0});$('n').focus()}
-$('star').onclick=()=>{let p=snapshot();if(connected)return syncFavorites(fav.some(x=>key(x)===key(p))?'remove':'add',p);fav=fav.some(x=>key(x)===key(p))?fav.filter(x=>key(x)!==key(p)):[p,...fav];list();refresh();try{localStorage.pista=JSON.stringify(fav)}catch{$('msg').textContent='Favoritos disponibles solo en esta pestaña.'}}
-$('editor').onsubmit=async e=>{e.preventDefault();if(busy)return;if(!connected){openLogin();return}let payload={date:iso(dates[selected]),series:snapshot(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone}
+$('star').onclick=()=>{let p=snapshot();if(connected&&!config.includes('db')){$('msg').textContent='Activa D1 para guardar favoritos.';return}if(connected)return syncFavorites(fav.some(x=>key(x)===key(p))?'remove':'add',p);fav=fav.some(x=>key(x)===key(p))?fav.filter(x=>key(x)!==key(p)):[p,...fav];list();refresh();try{localStorage.pista=JSON.stringify(fav)}catch{$('msg').textContent='Favoritos disponibles solo en esta pestaña.'}}
+$('editor').onsubmit=async e=>{e.preventDefault();if(busy)return;if(!connected){openLogin();return}let payload={provider,date:iso(dates[selected]),series:snapshot(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone}
 busy=true;refresh();$('msg').textContent='Programando…'
-try{let res=await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sessionId},body:JSON.stringify(payload)});if(res.status===401)state(false);$('msg').textContent=payload.date+' · '+await res.text()}catch{$('msg').textContent='Conexión interrumpida. Revisa Intervals.icu antes de repetir.'}finally{busy=false;let note=$('msg').textContent;refresh();$('msg').textContent=note}}
+try{let res=await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sessionId},body:JSON.stringify(payload)});if(res.status===401)state(false);$('msg').textContent=payload.date+' · '+await res.text()}catch{$('msg').textContent='Conexión interrumpida. Revisa el calendario de destino antes de repetir.'}finally{busy=false;let note=$('msg').textContent;refresh();$('msg').textContent=note}}
 for(let m of ['free','speed','heart'])$(m).onclick=()=>{mode=m;refresh()}
 for(let [id,delta] of [['faster',-5],['slower',5]])$(id).onclick=()=>{$('pace').value=+$('pace').value+delta;refresh()}
 let editing
@@ -126,27 +126,59 @@ $('apply').onclick=()=>{
  $(editing).value=editing==='pace'?v:['h','c'].includes(editing)?min:clock(v)
  $('timer').close();refresh()
 }
+let provider='',available=[],config=[],hasWorker=false
 function state(ok){
- connected=ok;$('status').textContent=ok?'Desconectar':online?'Conectar':'Modo de prueba'
- if(!ok)sessionId=''
+ connected=ok
+ if(!ok){sessionId='';provider=''}
+ $('status').textContent=ok?'Conexiones · '+(provider==='garmin'?'Garmin':'Intervals'):'Conexiones'
  fav=[]
- if(!ok)try{fav=JSON.parse(localStorage.pista||'[]')}catch{}
+ if(!ok)try{const items=JSON.parse(localStorage.pista||'[]');if(Array.isArray(items))fav=items}catch{}
  list();refresh()
- if(ok)syncFavorites('list')
+ if(ok&&config.includes('db'))syncFavorites('list')
+}
+function connect(route){
+ if(!available.includes(route)){
+  $('setup').open=true
+  $('setup').scrollIntoView({block:'start'})
+  return
+ }
+ if(connected||busy)return
+ if($('send').disabled){$('linkMessage').textContent='Corrige el bloque activo para guardar tu borrador.';return}
+ try{
+  sessionStorage.setItem('draft',JSON.stringify({series:snapshot(),date:iso(dates[selected]),tab,active}))
+ }catch{$('linkMessage').textContent='Permite el almacenamiento de sesión para conservar el entreno.';return}
+ location.assign(route==='garmin'?'/api/garmin/login':'/api/login')
 }
 function openLogin(){
- $('enter').hidden=!online
- $('info').textContent=online?'Autoriza tu calendario de Intervals.icu para guardar tus favoritos y programar sesiones.':'En esta versión solo puedes probar el editor y descargar sesiones. La conexión se activa en Cloudflare al configurar el acceso OAuth de Intervals.icu.'
- $('auth').showModal()
+ $('linkMessage').textContent=''
+ $('info').textContent=connected?'Para cambiar de destino, desconecta primero la cuenta activa. Los favoritos pertenecen a cada cuenta.':!hasWorker?'Vista previa del editor. Vincula tu cuenta en el Worker de producción.':online?'Elige dónde programar el entreno. La autorización se abre en el sitio del proveedor.':'El Worker todavía no tiene ningún destino configurado.'
+ for(const [route,label,id] of [['garmin','Garmin','linkGarmin'],['intervals','Intervals.icu','linkIntervals']]){
+  const linked=provider===route,ready=available.includes(route)
+  const btn=$(id)
+  btn.textContent=linked?'✓ Cuenta vinculada':ready?'Vincular '+label:'Ver configuración de '+label
+  btn.disabled=linked||(connected&&ready)||busy
+  btn.className=ready?'on':''
+  $(route+'State').textContent=linked?'Destino activo':ready?'Autorización disponible':hasWorker?'Pendiente de configuración en el Worker':'Vinculación no disponible en esta vista previa'
+  btn.onclick=()=>connect(route)
+ }
+ $('logout').hidden=!connected||busy
+ $('setup').open=false
+ $('serverState').textContent=hasWorker?'Configurado en este servidor: '+(config.join(', ')||'ningún requisito')+'.':'Sustituye TU-DOMINIO por el dominio de producción.'
+ const base=hasWorker?location.origin:'https://TU-DOMINIO'
+ $('gCallback').textContent=base+'/api/garmin/callback'
+ $('iCallback').textContent=base+'/api/callback'
+ if(!$('auth').open)$('auth').showModal()
 }
 $('closeLogin').onclick=()=>$('auth').close()
-$('enter').onclick=()=>{
- try{if(!$('send').disabled)sessionStorage.setItem('draft',JSON.stringify({series:snapshot(),date:iso(dates[selected]),tab}))}catch{}
- location.assign('/api/login')
-}
-$('status').onclick=async()=>{
- if(!connected)return openLogin()
- try{const res=await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(res.ok){tab=0;state(false);load(options()[0])}else throw Error()}catch{$('msg').textContent='No se confirmó la desconexión.'}
+$('status').onclick=openLogin
+$('logout').onclick=async()=>{
+ $('logout').disabled=true
+ try{
+  const res=await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sessionId},body:'{}'})
+  if(res.ok||res.status===401){tab=0;state(false);openLogin()}
+  else $('linkMessage').textContent='No se confirmó la desconexión. Recarga y revisa tu cuenta.'
+ }catch{$('linkMessage').textContent='No se confirmó la desconexión.'}
+ finally{$('logout').disabled=false}
 }
 $('export').onclick=()=>{if($('send').disabled)return;download()}
 async function start(){
@@ -155,31 +187,50 @@ async function start(){
   try{
    const draft=JSON.parse(sessionStorage.getItem('draft'));sessionStorage.removeItem('draft')
    const i=dates.findIndex(d=>iso(d)===draft.date)
-   if(i>=0){selected=i;tab=draft.tab;mixed=!!draft.series.blocks;calendar();list();load(draft.series)}
+   if(i>=0){selected=i;tab=draft.tab;mixed=!!draft.series.blocks;calendar();list();load(draft.series);if(draft.active>0&&draft.active<blocks.length){active=draft.active;showBlock()}}
   }catch{}
   history.replaceState({},'','/')
  }
  let result='demo'
- if(location.protocol!=='file:')try{const res=await fetch('/api/status');result=await res.text();sessionId=res.headers.get('X-Pista-Session')||''}catch{}
+ // WORKER_STATUS_START
+ if(location.protocol!=='file:')try{
+  const res=await fetch('/api/status')
+  result=await res.text()
+  hasWorker=res.ok&&['ok','off','demo'].includes(result)
+  if(hasWorker){
+   available=(res.headers.get('X-Pista-Providers')||'').split(',').filter(Boolean)
+   config=(res.headers.get('X-Pista-Config')||'').split(',').filter(Boolean)
+   provider=res.headers.get('X-Pista-Provider')||''
+   sessionId=res.headers.get('X-Pista-Session')||''
+  }
+ }catch{}
+ // WORKER_STATUS_END
  online=['ok','off'].includes(result);state(result==='ok')
- if(auth)$('msg').textContent=connected?'Cuenta vinculada. Revisa el día y pulsa Programar.':'No se pudo vincular el calendario. Comprueba los permisos.'
+ if($('auth').open)openLogin()
+ if(auth)$('msg').textContent=auth==='permission'?'Autoriza el permiso para programar entrenamientos.':auth==='ok'&&connected?'Cuenta vinculada. Revisa el día y pulsa Programar.':'No se pudo vincular el calendario. Comprueba los permisos.'
+}
+function validBlock(b){
+ const inRange=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max
+ return b&&!b.blocks&&inRange(b.n,1,40)&&inRange(b.t,1,10000)&&inRange(b.z,0,5)&&
+  ['m','s','v','l'].includes(b.u)&&['s','l','x','m'].includes(b.r)&&['rest','recovery'].includes(b.kind)&&
+  inRange(b.w,b.u==='l'?0:1,b.u==='s'?59999:100000)&&
+  inRange(b.a,b.n===1||['x','l'].includes(b.r)?0:1,b.r==='s'?59999:100000)&&
+  (b.last===undefined||typeof b.last==='boolean')&&(!b.order||Array.isArray(b.order)&&validOrder(b.order,canonical(b)))&&
+  (b.pace===undefined||b.z===0&&inRange(b.pace,90,1200)&&[5,10,15,30].includes(b.margin))
 }
 $('importer').onchange=async e=>{
-try{
- const data=JSON.parse(await e.target.files[0].text()),p=data.series
-
- if(Array.isArray(p?.blocks)){
-  const i=dates.findIndex(d=>iso(d)===data.date)
-  if(i<0||p.blocks.length<2||p.blocks.length>12||![p.h,p.c].every(v=>Number.isInteger(v)&&v>=0&&v<=180)||!p.blocks.every(b=>['m','s','v','l'].includes(b.u)&&['s','l','x','m'].includes(b.r)&&['rest','recovery'].includes(b.kind)&&['w','n','a','gap','z','t'].every(k=>Number.isInteger(b[k])&&b[k]>=0)&&b.n>=1&&b.n<=40&&(!b.pace||Number.isInteger(b.pace))))throw Error()
-  selected=i;calendar();load(p);return
- }
- if(!p||!['m','s','v','l'].includes(p.u)||!['m','s','l','x'].includes(p.r)||!['recovery','rest'].includes(p.kind)||!['w','a','n','z','t','h','c'].every(k=>Number.isInteger(p[k])))throw Error()
- const i=dates.findIndex(d=>iso(d)===data.date)
- if(i<0)throw Error()
- if(p.pace!==undefined&&(!Number.isInteger(p.pace)||p.pace<90||p.pace>1200||![5,10,15,30].includes(p.margin)))throw Error()
- selected=i;calendar();load(Object.fromEntries(['n','u','w','r','a','t','h','c','kind','z','pace','margin','last','order'].map(k=>[k,p[k]])))
-}catch{$('msg').textContent='Selecciona un archivo de Pista con fecha dentro de los próximos siete días.'}
-e.target.value=''
+ try{
+  const file=e.target.files[0]
+  if(file.size>65536)throw Error()
+  const {date,series:p}=JSON.parse(await file.text())
+  const i=dates.findIndex(d=>iso(d)===date)
+  if(i<0||![p.h,p.c].every(v=>Number.isInteger(v)&&v>=0&&v<=180))throw Error()
+  if(Array.isArray(p.blocks)){
+   if(p.blocks.length<2||p.blocks.length>12||!p.blocks.every(b=>validBlock(b)&&!b.h&&!b.c&&Number.isInteger(b.gap)&&b.gap>=0&&b.gap<=59999))throw Error()
+  }else if(!validBlock(p))throw Error()
+  selected=i;calendar();load(p)
+ }catch{$('msg').textContent='Revisa los bloques del archivo y la fecha de los próximos siete días.'}
+ finally{e.target.value=''}
 }
 let order=[]
 const titles={h:'Calentar',w:'Esfuerzo',a:'Pausa',c:'Enfriar'}
@@ -406,7 +457,51 @@ function paint(){
  $('longOption').textContent=all[active].w===1200?'Cambiar a 2 × 12 000 m':'Volver a 2 × 1200 m'
 }
 $('longOption').onclick=()=>{$('w').value=+$('w').value===1200?12000:1200;$('n').value=2;refresh()}
-$('addBlock').onclick=()=>change(()=>{blocks.push(block(2,400,60));active=blocks.length-1})
+let draftBlock,insertAfter,beforeGap
+function choices(id,items,current,choose){
+ const host=$(id);host.replaceChildren()
+ for(const [key,label] of items){
+  const btn=document.createElement('button')
+  btn.textContent=label;btn.className=current===key?'on':''
+  btn.setAttribute('aria-pressed',String(key===current))
+  btn.onclick=()=>{choose(key);drawBuilder()}
+  host.append(btn)
+ }
+}
+function drawBuilder(){
+ const b=draftBlock
+ const measures={m:[200,400,600,800,1000,1200,1600,2000,3000],s:[30,45,60,90,120,180,300,600],v:[1,2,3,4,5,6,8]}
+ choices('unitTabs',[['m','Metros'],['s','Tiempo'],['v','Vueltas'],['l','LAP']],b.u,u=>{
+  if(b.u!==u){b.u=u;b.w=({m:400,s:60,v:1,l:0})[u]}
+ })
+ choices('repeatChoices',[[0,'−'],...[1,2,3,4,6,8].map(n=>[n,n]),[41,'+']],b.n,n=>{b.n=Math.max(1,Math.min(40,n===0?b.n-1:n===41?b.n+1:n))})
+ $('measureLabel').textContent=({m:'Metros por serie',v:'Vueltas de 400 m',s:'Duración de cada serie',l:'Termina cada serie con LAP'})[b.u]
+ choices('workChoices',(measures[b.u]||[]).map(x=>[x,b.u==='s'?clock(x):x]),b.w,x=>b.w=x)
+ $('restOptions').hidden=b.n===1
+ choices('restChoices',[0,30,60,90,120,150,180].map(x=>[x,x?clock(x):'Sin pausa']),b.r==='x'?0:b.a,x=>{
+  b.r=x?'s':'x';b.a=x
+ })
+ const last=blocks.length-1
+ choices('where',active===last?[[last,'Al final']]:[[active,'Después del '+(active+1)],[last,'Al final']],insertAfter,x=>{insertAfter=x;beforeGap=blocks[x].gap})
+ $('buildPreview').textContent=name(b)+(b.n>1&&b.r!=='x'?' · '+clock(b.a)+' de trote':'')
+ $('beforeBlock').textContent='Pausa antes de empezar el nuevo bloque'
+ const gaps=[...new Set([0,60,90,120,150,180,blocks[insertAfter].gap])]
+ choices('gapChoices',gaps.map(x=>[x,formatGap(x)]),beforeGap,x=>beforeGap=x)
+ $('insertBlock').textContent='Añadir '+name(b)
+}
+$('addBlock').onclick=()=>{
+ if(blocks.length>=12||!keep())return
+ draftBlock=block(2,400,60);insertAfter=blocks.length-1;beforeGap=blocks[insertAfter].gap
+ drawBuilder();$('builder').showModal()
+}
+$('cancelBlock').onclick=()=>{draftBlock=null;$('builder').close()}
+$('insertBlock').onclick=()=>{
+ if(!draftBlock||blocks.length>=12||busy)return
+ const b=draftBlock
+ change(()=>{blocks[insertAfter].gap=beforeGap;active=insertAfter+1;blocks.splice(active,0,b)})
+ draftBlock=null;$('builder').close()
+ $('blockRows').children[active].scrollIntoView({block:'nearest'})
+}
 $('copyBlock').onclick=()=>change(()=>{blocks.splice(active+1,0,{...blocks[active]});active++})
 $('removeBlock').onclick=()=>change(()=>{blocks.splice(active,1);active=Math.min(active,blocks.length-1)})
 for(const [id,dir] of [['prevBlock',-1],['nextBlock',1]])$(id).onclick=()=>change(()=>{const b=blocks.splice(active,1)[0];active+=dir;blocks.splice(active,0,b)})

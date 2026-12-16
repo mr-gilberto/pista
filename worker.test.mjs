@@ -34,6 +34,7 @@ test('Autorización simulada, cuenta propia, reintento y desconexión',async t=>
  return response}
  const events=[]
  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+ if(opts.method==='DELETE')return new Response(null,{status:204})
  if(url.endsWith('/token'))return Response.json({athlete:{id:'123'},scope:'CALENDAR:WRITE',access_token:'private-token'})
  assert.match(url,/athlete\/0\/events\/bulk/);assert.equal(opts.headers.Authorization,'Bearer private-token')
  events.push(JSON.parse(opts.body)[0]);return Response.json([{id:123}])
@@ -100,5 +101,81 @@ test('Aislamiento de favoritos y bloqueo de envíos desde pestañas con otra ses
  assert.deepEqual(await fav(await account('A'),'list'),[series])
  assert.equal((await req('send',b[0],a[1],body)).status,409)
  assert.deepEqual(await fav(a,'remove'),[])
+ db.close()
+})
+
+import {garminWorkout} from './garmin.mjs'
+test('Garmin maps mixed work, custom order, zones, pace and open laps',()=>{
+ const a={...series,h:0,c:0,n:2,u:'v',w:2,gap:150,order:['w0','w1','a0']}
+ const b={...a,u:'l',pace:undefined,z:3,kind:'rest',r:'l',order:undefined}
+ const payload=garminWorkout({blocks:[a,b],h:10,c:5},'Series')
+ const steps=payload.segments[0].steps
+ assert.deepEqual(steps.map(s=>s.durationValue),[600,800,800,90,150,null,null,null,300])
+ assert.equal(steps[1].targetValueLow,1000/310)
+ assert.equal(steps[1].targetValueHigh,1000/290)
+ assert.equal(steps[5].targetValue,3)
+ assert.equal(steps[6].intensity,'REST')
+ assert.equal(steps[6].durationType,'OPEN')
+})
+test('Garmin OAuth, permission, scheduling, confirmation and deduplication without Intervals',async t=>{
+ const {DatabaseSync}=await import('node:sqlite')
+ const db=new DatabaseSync(':memory:')
+ const DB={prepare(sql){const stmt=db.prepare(sql);return {run:()=>stmt.run(),bind(...args){return {run:()=>({meta:stmt.run(...args)}),first:()=>stmt.get(...args)}}}}}
+ const base='https://example.org'
+ const env={DB,SESSION_SECRET:'s'.repeat(40),GARMIN_CLIENT_ID:'test',GARMIN_CLIENT_SECRET:'secret'}
+ const cookies={}
+ let sid='',grant=false,created=0,scheduled=0,confirmed=true
+ const date=new Date().toISOString().slice(0,10)
+ const data={date,series,tz:'UTC',provider:'garmin'}
+ const call=async(path,value)=>{
+  const res=await worker.fetch(new Request(base+'/api/'+path,{headers:{Origin:base,'Content-Type':'application/json','X-Pista-Session':sid,Cookie:Object.entries(cookies).map(a=>a.join('=')).join('; ')},method:value?'POST':'GET',body:value?JSON.stringify(value):undefined}),env)
+  for(const line of res.headers.getSetCookie()){
+   const [name,v]=line.split(';')[0].split('=');cookies[name]=v
+  }
+  return res
+ }
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+  assert.equal(new URL(url).hostname.endsWith('.garmin.com'),true)
+  if(url.endsWith('/token')){
+   assert.equal(opts.body.get('redirect_uri'),base+'/api/garmin/callback')
+   assert.ok(opts.body.get('code_verifier'))
+   return Response.json({access_token:'private',expires_in:3600})
+  }
+  assert.equal(opts.headers.Authorization,'Bearer private')
+  if(url.endsWith('/permissions'))return Response.json(grant?['WORKOUT_IMPORT']:[])
+  if(url.endsWith('/id'))return Response.json({userId:'user-a'})
+  if(url.endsWith('/workout/v2')){created++;return Response.json({workoutId:created})}
+  if(url.endsWith('/schedule/')){
+   scheduled++
+   assert.deepEqual(JSON.parse(opts.body),{date,workoutId:created})
+   return new Response(null,{status:204})
+  }
+  if(url.includes('/schedule?'))return Response.json(confirmed?[{date,workoutId:created}]:[])
+  assert.equal(opts.method,'DELETE')
+  return new Response(null,{status:204})
+ })
+ const login=async()=>{
+  const loc=new URL((await call('garmin/login')).headers.get('Location'))
+  assert.equal(loc.origin,'https://connect.garmin.com')
+  assert.equal(loc.searchParams.get('code_challenge_method'),'S256')
+  return (await call('garmin/callback?code=abc&state='+loc.searchParams.get('state'))).headers.get('Location')
+ }
+ assert.equal(await login(),'/?auth=permission')
+ grant=true
+ assert.equal(await login(),'/?auth=ok')
+ const status=await call('status')
+ sid=status.headers.get('X-Pista-Session')
+ assert.equal(status.headers.get('X-Pista-Provider'),'garmin')
+ assert.equal((await call('send',{...data,provider:'intervals'})).status,409)
+ assert.equal((await call('send',data)).status,200)
+ assert.equal((await call('send',data)).status,200)
+ assert.equal(created,1);assert.equal(scheduled,1)
+ confirmed=false
+ const other={...data,series:{...series,n:4}}
+ assert.equal((await call('send',other)).status,502)
+ assert.equal((await call('send',other)).status,409)
+ assert.equal(created,2)
+ assert.equal((await call('logout',{})).status,200)
+ assert.equal((await call('send',data)).status,401)
  db.close()
 })

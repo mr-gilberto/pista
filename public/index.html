@@ -83,12 +83,31 @@ input[type=range]{height:44px;touch-action:none}
 .planrow button:active,.block button:active,.rail:active,#days button:active,.wheel button:active{transform:none}
 #blockRows,#sequence{scroll-behavior:auto}
 @media(prefers-reduced-motion:reduce){.planrow,.block{transition:none!important}}
+
+#builder,#auth{width:min(460px,96vw);padding:18px;max-height:90dvh;overflow:auto;overscroll-behavior:contain}
+#builder h2,#auth h2{margin:0;font-size:21px}
+#builder button,#auth button{min-height:44px;margin:0;padding:9px}
+#builder .chips{display:flex;gap:5px;flex-wrap:wrap;margin:6px 0 13px}
+#builder .chips button{flex:1 0 44px;white-space:nowrap;font-size:14px}
+#builder #unitTabs button{flex-basis:60px}
+#builder #repeatChoices button{padding:5px;flex-basis:32px}
+#buildPreview{background:#192f25;color:#e3ffad;font-size:19px;padding:14px;border-radius:13px;margin-bottom:15px;font-weight:bold}
+#insertBlock{position:sticky;bottom:0}#beforeBlock{font-size:13px}
+#builder small{font-weight:bold;color:#385149}
+#auth p,#setup{line-height:1.45;font-size:14px}
+.provider{border:1px solid #cfdbd1;border-radius:16px;margin-bottom:10px;padding:14px}
+.provider small{display:block;margin-top:6px}.provider button,#logout{width:100%}
+#setup{overflow-wrap:anywhere}#setup summary{cursor:pointer;font-weight:bold;padding:12px 0}
+#setup code{display:block;background:#eff3ee;padding:9px;user-select:all}
+#addBlock{background:#193d30;color:#fff;min-height:46px}
+.tools{flex-wrap:wrap}#blockActions button{min-width:42px}
+@media(max-width:600px){#builder,#auth{margin:auto auto 0;width:100%;max-width:none;border-radius:22px 22px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom))}}
 </style>
-<main><header><strong><i>///</i> PISTA</strong><button id=status>Conectar</button></header>
+<main><header><strong><i>///</i> PISTA</strong><button id=status>Conexiones</button></header>
 <div class=row><h1>Series de carrera</h1><b id=date></b></div><div class=days id=days></div>
 <div class=layout><section><h2>Elige tu objetivo</h2><nav id=tabs></nav><nav id=types aria-label="Tipo de sesión"><button id=mixed>Bloques mixtos</button><button id=uniform>Series iguales</button></nav><div id=list></div><button id=more hidden></button><button id=manual>＋ Personalizar desde cero</button><p><label style="cursor:pointer;text-decoration:underline">Abrir sesión de Pista<input id=importer hidden type=file accept=".json"></label></p></section>
 <article><div class="row bookends"><label>Calentar (min)<input id=warmUp class=time readonly></label><label class=toggle><input type=checkbox id=loose> Aflojar</label><label><input aria-label="Minutos para aflojar" id=coolDown class=time readonly></label></div>
-<small class=gestureHelp>Desliza ↔ cada valor o tócalo para editar. Mueve el bloque con ⠿.</small><div id=blockRows></div><div id=whole></div><div class="row tools"><button id=addBlock>＋ Bloque</button><button id=copyBlock>Duplicar</button><div id=blockActions><button id=prevBlock aria-label="Subir bloque">↑</button><button id=nextBlock aria-label="Bajar bloque">↓</button><button id=removeBlock>Quitar</button></div></div>
+<small class=gestureHelp>Desliza ↔ cada valor o tócalo para editar. Mueve el bloque con ⠿.</small><div id=blockRows></div><div id=whole></div><div class="row tools"><button id=addBlock>＋ Añadir bloque</button><button id=copyBlock>Duplicar</button><div id=blockActions><button id=prevBlock aria-label="Subir bloque">↑</button><button id=nextBlock aria-label="Bajar bloque">↓</button><button id=removeBlock>Quitar</button></div></div>
 <div class=hero><small id=blockNumber></small><div class=row><h1 id=title></h1><button id=star aria-label="Marcar como favorita">☆</button></div><div class=bar id=bars></div><small id=volume></small><div id=splits></div></div>
 <button id=longOption hidden></button><div id=segments><small id=dragHint>Arrastra las barras para ordenar · Desliza ↔ para ajustar</small><div id=rails></div>
 <details id=arrange><summary id=arrTitle>Ordenar segmentos</summary><div id=sequence></div>
@@ -107,5 +126,31 @@ input[type=range]{height:44px;touch-action:none}
 <div class=row id=quickset></div><details id=edges><summary id=extras></summary><div class=fields><label>Calentar (min)<input id=h type=number min=0 max=180 required></label><label>Enfriar (min)<input id=c type=number min=0 max=180 required></label></div></details>
 <div id=dock><div class=row id=summary></div><button class=cta id=send></button><div role=status id=msg></div></div><button type=button id=export>Descargar JSON</button></form></article></div></main>
 <dialog id=timer><h2 id=what></h2><div class=row><small>Minutos</small><small id=secLabel>Segundos</small></div><div id=wheels><div id=mins class=wheel></div><b id=colon>:</b><div id=secs class=wheel></div></div><div id=quick class=row></div><div class=row><button id=cancel>Cancelar</button><button class=on id=apply>Aplicar</button></div></dialog>
-<dialog id=auth><h2>De Pista a tu reloj</h2><p id=info>Autoriza el acceso a tu calendario. Para recibir las sesiones en Garmin, vincula Garmin Connect en Intervals.icu y activa «Upload planned workouts».</p><ol><li>En <a href="https://intervals.icu/settings" target="_blank" rel="noopener noreferrer">Ajustes de Intervals.icu</a>, conecta Garmin y activa <b>Upload planned workouts</b>.</li><li>Vincula Pista con Intervals.icu y elige el día.</li><li>Pulsa Programar. La sesión llegará al reloj en la siguiente sincronización con Garmin Connect.</li></ol><div class=row><button id=closeLogin>Volver</button><button class=on id=enter>Continuar</button></div></dialog>
+<dialog id=builder aria-labelledby=buildTitle>
+ <div class=row><h2 id=buildTitle>Añadir bloque</h2><button id=cancelBlock aria-label="Cerrar">✕</button></div>
+ <div id=unitTabs class=chips></div>
+ <div id=buildPreview></div>
+ <small>Repeticiones</small><div id=repeatChoices class=chips></div>
+ <small id=measureLabel>Distancia</small><div id=workChoices class=chips></div>
+ <div id=restOptions><small>Recuperación entre series · trote</small><div id=restChoices class=chips></div></div>
+ <small>Ubicación</small><div id=where class=chips></div>
+ <small id=beforeBlock></small><div id=gapChoices class=chips></div><button class=cta id=insertBlock>Añadir</button>
+</dialog>
+<dialog id=auth aria-labelledby=connectionsTitle>
+ <div class=row><h2 id=connectionsTitle>Conexiones</h2><button id=closeLogin aria-label="Cerrar conexiones">✕</button></div>
+ <p id=info></p>
+ <div class=provider><b>Garmin Connect · Directo</b><p>Programa en tu calendario de Garmin sin pasar por Intervals.icu.</p><button id=linkGarmin></button><small id=garminState></small></div>
+ <div class=provider><b>Vía Intervals.icu</b><p>En <a href="https://intervals.icu/settings" target="_blank" rel="noopener noreferrer">Ajustes de Intervals.icu ↗</a>, conecta Garmin y activa <b>Upload planned workouts</b> para carrera. Después autoriza a Pista.</p><button id=linkIntervals></button><small id=intervalsState></small></div>
+ <button id=logout>Desconectar cuenta</button><p role=status id=linkMessage></p>
+ <details id=setup><summary>Configurar Pista en Cloudflare</summary>
+ <p>Solo para quien administra Pista. Usa la URL estable de producción. En Workers & Pages → pista → Settings → Variables and Secrets guarda los secretos. Nunca los pegues en el chat ni en GitHub.</p>
+ <p id=serverState></p>
+ <b>Ambos destinos</b><p>Define SESSION_SECRET con 32 bytes aleatorios en hexadecimal. Vincula D1 como DB para favoritos y envíos directos.</p>
+ <a href="https://developer.garmin.com/gc-developer-program/overview/" target="_blank" rel="noopener noreferrer">Solicitar Training API a Garmin ↗</a>
+ <p>Activa Workout Import. Guarda GARMIN_CLIENT_ID y GARMIN_CLIENT_SECRET. Registra este retorno OAuth.</p><code id=gCallback></code>
+ <p><a href="https://intervals.icu/oauth/apply" target="_blank" rel="noopener noreferrer">Registrar Pista en Intervals.icu ↗</a></p>
+ <p>Solicita CALENDAR:WRITE y PKCE. Guarda INTERVALS_CLIENT_ID e INTERVALS_CLIENT_SECRET tras la aprobación. Registra este retorno OAuth.</p><code id=iCallback></code>
+ <p>Despliega el Worker y vuelve a abrir Pista en producción.</p>
+ </details>
+</dialog>
 <script src="/app.js"></script></html>
