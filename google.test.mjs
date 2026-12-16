@@ -268,3 +268,104 @@ test('Garmin renews an expired access token without changing the user or saving 
  assert.equal((await request('logout',{})).status,200)
  assert.deepEqual(tokens,['first-refresh','Bearer new-grant'])
 })
+
+function nativeServer(t,handle){
+ const state=server(t)
+ const {env,request}=state
+ Object.assign(env,{SESSION_SECRET:'k'.repeat(48),GARMIN_HOST:'pista-garmin.onrender.com'})
+ const baseFetch=globalThis.fetch
+ t.mock.method(globalThis,'fetch',async (url,options)=>{
+  if(!url.includes('.onrender.com'))return baseFetch(url,options)
+  assert.equal(url,'https://pista-garmin.onrender.com/v1')
+  assert.equal(options.redirect,'error')
+  const key=await (await request('connector/key')).text()
+  const pub=await crypto.subtle.importKey('raw',Buffer.from(key,'base64url'),'Ed25519',false,['verify'])
+  assert.ok(await crypto.subtle.verify('Ed25519',pub,Buffer.from(options.headers['X-Pista-Signature'],'base64'),Buffer.from(options.body)))
+  const msg=JSON.parse(options.body)
+  assert.equal(msg.aud,env.GARMIN_HOST)
+  return msg.action==='ping'?Response.json({ok:true}):handle(msg)
+ })
+ return state
+}
+const nativeInput={email:'test@example.com',password:'not-stored'}
+const nativeResult={profile:'123',token:{di_token:'private-token',di_refresh_token:'never-public'}}
+const nativeRun={provider:'native',date:new Date().toISOString().slice(0,10),tz:'UTC',
+ series:{n:2,u:'m',w:800,t:400,r:'s',a:60,h:0,c:0,kind:'recovery',z:4}}
+
+test('signed native login and MFA are tied to one Google session, encrypted and revocable',async t=>{
+ let count=0
+ const {db,request,login}=nativeServer(t,msg=>{
+  count++
+  if(msg.action==='login'){
+   assert.equal(msg.password,nativeInput.password)
+   return Response.json({challenge:{cookies:'sensitive-ssodata'}})
+  }
+  assert.equal(msg.action,'mfa')
+  assert.equal(msg.challenge.cookies,'sensitive-ssodata')
+  assert.equal(msg.code,'123456')
+  return Response.json(nativeResult)
+ })
+ assert.equal((await request('native',nativeInput)).status,401)
+ assert.equal((await request('connector/health')).status,200)
+ await login(true)
+ assert.equal((await request('status')).headers.get('X-Pista-Providers'),'native')
+ assert.equal((await request('connection',{provider:'native',action:'save',clientId:'a',clientSecret:'b'})).status,400)
+ const start=await request('native',nativeInput)
+ assert.equal(start.status,202)
+ const challenge=await start.text()
+ assert.doesNotMatch(challenge,/sensitive|not-stored|cookies/)
+ const finish={challenge,code:'123456'}
+ assert.equal((await request('native',{...finish,challenge:'bad'})).status,410)
+ assert.equal(await (await request('native',finish)).text(),'ok')
+ assert.equal((await request('native',finish)).status,409)
+ assert.equal((await request('status')).headers.get('X-Pista-Provider'),'native')
+ const stored=db.prepare('SELECT payload FROM connections').get().payload
+ assert.doesNotMatch(stored,/private-token|never-public|not-stored|test@example/)
+ await request('signout',{})
+ await login(true,{sub:'another'})
+ assert.equal((await request('status')).headers.get('X-Pista-Provider'),'google')
+ assert.equal((await request('native',finish)).status,410)
+ await request('signout',{})
+ await login(true)
+ assert.equal((await request('status')).headers.get('X-Pista-Provider'),'native')
+ assert.equal((await request('logout',{})).status,200)
+ assert.equal((await request('status')).headers.get('X-Pista-Provider'),'google')
+ assert.equal(count,2)
+})
+test('native delivery verifies scheduling, saves rotated tokens and prevents duplicate uploads',async t=>{
+ let writes=0
+ const {request,login}=nativeServer(t,msg=>{
+  if(msg.action==='login')return Response.json(nativeResult)
+  assert.equal(msg.action,'send')
+  assert.equal(msg.date,nativeRun.date)
+  assert.equal(msg.profile,'123')
+  assert.equal(msg.token.di_token,writes?'renewed':'private-token')
+  assert.equal(msg.workout.segments[0].steps[0].targetValue,4)
+  writes++
+  return Response.json({...nativeResult,token:{di_token:'renewed'},confirmed:writes===1,workoutId:'1245'})
+ })
+ await login(true);await request('status')
+ assert.equal((await request('native',nativeInput)).status,200)
+ await request('status')
+ const send=(w=800)=>request('send',{...nativeRun,series:{...nativeRun.series,w}})
+ assert.match(await (await send()).text(),/Programado en Garmin Connect/)
+ assert.match(await (await send()).text(),/No se duplicó/)
+ assert.equal((await send(600)).status,502)
+ assert.equal((await send(600)).status,409)
+ assert.equal(writes,2)
+})
+test('native login limits attempts per runner and keeps provider errors private',async t=>{
+ let calls=0
+ const {request,login}=nativeServer(t,()=>{
+  calls++
+  return Response.json({error:'raw details'},{status:401})
+ })
+ await login(true);await request('status')
+ for(let i=0;i<8;i++){
+  const res=await request('native',nativeInput)
+  assert.equal(res.status,422)
+  assert.doesNotMatch(await res.text(),/raw details/)
+ }
+ assert.equal((await request('native',nativeInput)).status,429)
+ assert.equal(calls,8)
+})

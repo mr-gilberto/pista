@@ -1,7 +1,7 @@
 import {googleAccount,googleReady,legacyReady} from './google.mjs'
 import {garminWorkout,deliver} from './garmin.mjs'
 import {connections,credentials,grant} from './connections.mjs'
-import {publicKey} from './native.mjs'
+import {publicKey,configured,healthy,pair,sendNative} from './native.mjs'
 const enc=new TextEncoder()
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)))
@@ -90,6 +90,7 @@ export default {async fetch(req,env){
  const provider=direct?'garmin':'intervals',cfg=routes[provider]
  try{
  if(path==='/api/connector/key'&&req.method==='GET'&&secure)return reply(await publicKey(env))
+ if(path==='/api/connector/health'&&req.method==='GET')return await healthy(env)?reply('ok'):reply('error',503)
  const google=await googleAccount(req,env,{path,headers,cookie,reply,redirect,random,digest:async x=>b64(await hash(x))})
  if(google.response)return google.response
  const vault=google.sid&&secure?await connections(env,google.owner):null
@@ -97,6 +98,7 @@ export default {async fetch(req,env){
  const custom=providers.filter(k=>saved[k]?.app)
  for(const k of custom)Object.assign(routes[k],saved[k].app)
  const available=providers.filter(k=>secure&&routes[k].id&&routes[k].secret&&(k!=='garmin'||env.DB))
+ if(vault&&configured(env))available.unshift('native')
  const accounts=available.filter(k=>saved[k]?.auth?.expires>Date.now()||saved[k]?.auth?.until>Date.now())
  const selected=accounts.includes(saved.selected)?saved.selected:accounts[0]
  const browserSid=vault?.version?b64(await hash(google.sid+':'+vault.version)):google.sid
@@ -199,6 +201,11 @@ export default {async fetch(req,env){
   headers.set('X-Pista-Stale','1')
   return reply('Cambió la conexión. Vuelve a revisar tu cuenta.',409)
  }
+ if(path==='/api/native'){
+  if(!vault||!available.includes('native'))return reply('Inicia sesión en Pista para conectar Garmin.',403)
+  if(accounts.includes('native'))return reply('Garmin ya está vinculado.',409)
+  return await pair({req,env,owner:google.owner,sid:browserSid,vault,reply,stale,seal,unseal,digest:async x=>b64(await hash(x))})
+ }
  if(path==='/api/connection'){
   if(!vault)return reply('Inicia sesión en Pista para guardar tus conexiones.',403)
   let input
@@ -206,7 +213,7 @@ export default {async fetch(req,env){
    const text=await req.text()
    requireValue(text.length<=4096)
    input=JSON.parse(text)
-   requireValue(providers.includes(input.provider))
+   requireValue(providers.includes(input.provider)||input.provider==='native'&&input.action==='select')
   }catch{return reply('Revisa la conexión elegida.',400)}
   const k=input.provider
   if(input.action==='select'){
@@ -247,8 +254,10 @@ export default {async fetch(req,env){
  }
  if(path==='/api/logout'){
   if(!linked)return reply('No hay destino vinculado.',409)
-  const res=await fetch(routes[current].revoke,{method:'DELETE',redirect:'error',headers:{Authorization:'Bearer '+session.token}})
-  if(!res.ok&&![401,404].includes(res.status))return reply('No se pudo revocar la conexión.',502)
+  if(current!=='native'){
+   const res=await fetch(routes[current].revoke,{method:'DELETE',redirect:'error',headers:{Authorization:'Bearer '+session.token}})
+   if(!res.ok&&![401,404].includes(res.status))return reply('No se pudo revocar la conexión.',502)
+  }
   if(vault){
    delete saved[current]
    delete saved.selected
@@ -285,9 +294,11 @@ export default {async fetch(req,env){
  let workout,data
  try{const text=await req.text();requireValue(text.length<16384);data=JSON.parse(text);workout=event(data)}catch{return reply('Revisa la fecha y los valores del entrenamiento.',400)}
  if(data.provider&&data.provider!==current)return reply('Cambió el destino. Recarga Pista.',409)
- if(current==='garmin'){
+ if(current==='garmin'||current==='native'){
   const payload=garminWorkout(data.series,workout.name)
-  const result=await deliver({db:env.DB,owner:session.owner,token:session.token,workout:payload,date:data.date,ref:b64(await hash(JSON.stringify([data.date,payload]))),reply})
+  const delivery={workout:payload,date:data.date,ref:b64(await hash(JSON.stringify([data.date,payload]))),reply}
+  const result=current==='native'?await sendNative({...delivery,env,session,vault}):
+   await deliver({...delivery,db:env.DB,owner:session.owner,token:session.token})
   if(result.status===401)return await reconnect('Vuelve a conectar Garmin y revisa el calendario.')
   return result
  }

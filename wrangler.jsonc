@@ -1,6 +1,7 @@
 {
  "name":"pista",
  "keep_vars":true,
+ "vars":{"GARMIN_HOST":"pista-garmin.onrender.com"},
  "main":"worker.mjs",
  "compatibility_date":"2026-05-01",
  "compatibility_flags":["fetch_redirect_error"],

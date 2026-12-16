@@ -1,3 +1,4 @@
+import {reserve} from './garmin.mjs'
 // Only the public verification key leaves Pista. Separate this key from cookie and D1 encryption.
 const enc=new TextEncoder()
 async function signingKey(env){
@@ -8,4 +9,90 @@ async function signingKey(env){
 }
 export async function publicKey(env){
  return (await crypto.subtle.exportKey('jwk',await signingKey(env))).x
+}
+
+export const configured=env=>env.DB&&env.SESSION_SECRET?.length>=32&&/^[a-z0-9-]+\.onrender\.com$/.test(env.GARMIN_HOST)
+async function call(env,action,params={}){
+ const body=JSON.stringify({...params,action,nonce:crypto.randomUUID(),at:Math.floor(Date.now()/1000),aud:env.GARMIN_HOST})
+ const sig=await crypto.subtle.sign('Ed25519',await signingKey(env),enc.encode(body))
+ const res=await fetch('https://'+env.GARMIN_HOST+'/v1',{method:'POST',redirect:'error',signal:AbortSignal.timeout(110000),
+  headers:{'Content-Type':'application/json','X-Pista-Signature':btoa(String.fromCharCode(...new Uint8Array(sig)))},body})
+ const text=await res.text()
+ if(text.length>32768||!res.headers.get('Content-Type')?.includes('application/json'))throw Error()
+ return {status:res.status,data:JSON.parse(text)}
+}
+export async function healthy(env){
+ try{return configured(env)&&(await call(env,'ping')).data.ok===true}catch{return false}
+}
+function valid(data){
+ return typeof data.profile==='string'&&/^[1-9]\d{0,18}$/.test(data.profile)&&
+  typeof data.token?.di_token==='string'&&!!data.token.di_token&&JSON.stringify(data.token).length<=16384
+}
+const expiry=()=>Date.now()+90*86400000
+const wait='Demasiados intentos. Espera unos minutos antes de volver a conectar Garmin.'
+export async function pair({req,env,owner,sid,vault,reply,stale,seal,unseal,digest}){
+ let params,action
+ try{
+  const raw=await req.text()
+  if(raw.length>48000)throw Error()
+  const {email,password,challenge,code}=JSON.parse(raw)
+  if(challenge){
+   if(typeof challenge!=='string'||typeof code!=='string'||!/^\d{4,10}$/.test(code))throw Error()
+   const flow=await unseal(env,challenge)
+   if(flow.nativeSid!==sid||!flow.state)return reply('El código caducó. Vuelve a conectar Garmin.',410)
+   action='mfa'
+   params={challenge:flow.state,code}
+  }else{
+   if(typeof email!=='string'||email.length>254||!/^\S+@\S+\.\S+$/.test(email)||
+      typeof password!=='string'||!password||password.length>1024)throw Error()
+   action='login'
+   params={email,password}
+  }
+ }catch{return reply('Revisa los datos de Garmin.',400)}
+
+ const db=env.DB
+ await db.prepare('CREATE TABLE IF NOT EXISTS garmin_attempts (owner TEXT PRIMARY KEY, reset INTEGER, attempts INTEGER)').run()
+ const now=Date.now()
+ const attempt=await db.prepare(`INSERT INTO garmin_attempts(owner,reset,attempts) VALUES(?,?,1)
+  ON CONFLICT(owner) DO UPDATE SET attempts=CASE WHEN reset<=? THEN 1 ELSE attempts+1 END,
+  reset=CASE WHEN reset<=? THEN excluded.reset ELSE reset END WHERE reset<=? OR attempts<8`)
+  .bind(owner,now+600000,now,now,now).run()
+ if(!attempt.meta.changes)return reply(wait,429)
+ let result
+ try{result=await call(env,action,params)}catch{return reply('No se pudo contactar con Garmin. Inténtalo más tarde.',502)}
+ const {status,data}=result
+ if(status===429)return reply(wait,429)
+ if(status===401)return reply(action==='login'?'Garmin no aceptó el acceso. Revisa tu correo y contraseña.':'Garmin no aceptó el código. Revísalo o vuelve a conectar.',422)
+ if(status!==200)return reply('No se pudo conectar con Garmin. Inténtalo más tarde.',502)
+ if(action==='login'&&data.challenge){
+  const sealed=await seal(env,{nativeSid:sid,state:data.challenge},300)
+  return reply(sealed,202)
+ }
+ if(!valid(data))return reply('Garmin no confirmó la cuenta.',502)
+ vault.data.native={auth:{profile:data.profile,token:data.token,expires:expiry(),owner:await digest('pista:native:'+data.profile)}}
+ vault.data.selected='native'
+ if(!await vault.save())return stale()
+ return reply('ok')
+}
+
+export async function sendNative({env,session,vault,ref,workout,date,reply}){
+ // Wake a sleeping instance before reserving a delivery that might otherwise stay pending.
+ if(!await healthy(env))return reply('No se inició el envío. Vuelve a intentarlo en un momento.',503)
+ const reservation=await reserve({db:env.DB,owner:session.owner,ref,reply})
+ if(reservation instanceof Response)return reservation
+ const {save}=reservation
+ const {status,data}=await call(env,'send',{profile:session.profile,token:session.token,workout,date})
+ if([401,429,503].includes(status)){
+  // These responses are issued only before the connector attempts an upload.
+  await save('retry')
+  return reply(status===429?wait:'No se inició el envío. Vuelve a conectar Garmin.',status)
+ }
+ if(status!==200||!valid(data)||data.profile!==session.profile)throw Error()
+ const id=typeof data.workoutId==='string'&&/^[1-9]\d{0,18}$/.test(data.workoutId)?data.workoutId:''
+ const confirmed=!!id&&data.confirmed===true
+ await save(confirmed?'done':'pending',id)
+ Object.assign(vault.data.native.auth,{token:data.token,expires:expiry()})
+ await vault.save({renew:true})
+ return confirmed?reply('Programado en Garmin Connect. Sincroniza tu reloj.'):
+  reply('Sin confirmación. Revisa el calendario de Garmin Connect antes de repetir.',502)
 }

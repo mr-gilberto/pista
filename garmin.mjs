@@ -39,10 +39,7 @@ export function garminWorkout(p,workoutName){
 }
 const base='https://apis.garmin.com'
 const id=value=>/^[1-9]\d{0,18}$/.test(String(value))&&(typeof value==='string'||Number.isSafeInteger(value))
-export async function deliver({db,owner,ref,token,workout,date,reply}){
- if(!db)return reply('Activa D1 para evitar envíos duplicados a Garmin.',503)
- const call=(path,body)=>fetch(base+path,{method:body?'POST':'GET',redirect:'error',
-  headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
+export async function reserve({db,owner,ref,reply}){
  await db.prepare('CREATE TABLE IF NOT EXISTS deliveries (owner TEXT, ref TEXT, status TEXT, workout TEXT, PRIMARY KEY(owner,ref))').run()
  const query=(sql,...values)=>db.prepare(sql).bind(...values,owner,ref)
  const save=(status,workoutId='')=>query('UPDATE deliveries SET status=?,workout=? WHERE owner=? AND ref=?',status,String(workoutId)).run()
@@ -55,6 +52,15 @@ export async function deliver({db,owner,ref,token,workout,date,reply}){
    return reply('Hay un envío en curso o sin confirmar. Revisa Garmin Connect antes de repetir.',409)
   workoutId=prior.workout
  }
+ return {workoutId,save}
+}
+export async function deliver({db,owner,ref,token,workout,date,reply}){
+ if(!db)return reply('Activa D1 para evitar envíos duplicados a Garmin.',503)
+ const call=(path,body)=>fetch(base+path,{method:body?'POST':'GET',redirect:'error',
+  headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined})
+ const reservation=await reserve({db,owner,ref,reply})
+ if(reservation instanceof Response)return reservation
+ let {workoutId,save}=reservation
  try{
   if(!workoutId){
    const res=await call('/workoutportal/workout/v2',workout)
