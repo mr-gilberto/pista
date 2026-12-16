@@ -15,12 +15,32 @@ $('days').replaceChildren()
 dates.forEach((d,i)=>{let b=document.createElement('button');b.innerHTML=(i?fmt(d,{weekday:'short'}):'Hoy')+'<b>'+d.getDate()+'</b>';b.className=i===selected?'on':'';b.onclick=()=>{selected=i;calendar();refresh()};$('days').append(b)})
 $('date').textContent=fmt(dates[selected],{month:'long',year:'numeric'})
 }
-function options(){return tab===4?fav:extras[tab].concat(presets[tab].map(([n,u,w,a])=>({n,u,w,r:'s',a,t:400,h:10,c:5,kind:'recovery',z:0})))}
+let mixed=true,expanded=false,chosenTemplate=0
+function chooseType(value){
+ mixed=value;expanded=false;chosenTemplate=0;list();load(options()[0])
+}
+$('mixed').onclick=()=>chooseType(true)
+$('uniform').onclick=()=>chooseType(false)
+$('more').onclick=()=>{expanded=!expanded;list();refresh()}
+function options(){return tab===4?fav:mixed?extras[tab]:presets[tab].map(([n,u,w,a])=>({n,u,w,r:'s',a,t:400,h:10,c:5,kind:'recovery',z:0}))}
 function list(){
-$('tabs').replaceChildren();races.forEach((x,i)=>{let b=document.createElement('button');b.textContent=x;b.className=tab===i?'on':'';b.onclick=()=>{tab=i;list();if(options().length)load(options()[0]);else refresh()};$('tabs').append(b)})
+$('tabs').replaceChildren();races.forEach((x,i)=>{let b=document.createElement('button');b.textContent=x;b.className=tab===i?'on':'';b.onclick=()=>{tab=i;expanded=false;chosenTemplate=0;list();if(options().length)load(options()[0]);else refresh()};$('tabs').append(b)})
 $('list').replaceChildren();$('list').scrollLeft=0
 if(!options().length)$('list').textContent='Pulsa ☆ en tu serie para guardarla aquí.'
-options().forEach(p=>{let b=document.createElement('button');b.className='pick';b.dataset.k=key(p);b.innerHTML='<span class=spark>'+'<i></i>'.repeat(Math.min(15,(p.n||p.blocks.length)*2-1))+'</span><span><b></b><small></small></span><span>›</span>';b.querySelector('b').textContent=name(p);b.querySelector('small').textContent=p.r==='x'||p.n===1?'Sin pausa':val(p.a,p.r)+(p.kind==='rest'?' de descanso':' de trote');if(p.pace)b.querySelector('small').textContent+=' · '+clock(p.pace)+'/km';if(p.blocks){b.querySelector('b').textContent=p.label||p.blocks.length+' bloques';b.querySelector('small').textContent=p.blocks.map(compact).join(' · ')}b.onclick=()=>load(p);$('list').append(b)})}
+const combos=mixed&&tab!==4
+$('types').hidden=tab===4
+for(const [id,on] of [['mixed',mixed],['uniform',!mixed]]){
+ $(id).className=on?'on':''
+ $(id).setAttribute('aria-pressed',String(on))
+}
+$('list').className=combos?'combos':''
+$('more').hidden=!combos||options().length<=2
+$('more').textContent=expanded?'Mostrar menos':'Ver los '+options().length+' entrenos mixtos ↓'
+options().forEach((p,i)=>{let b=document.createElement('button');b.className='pick';b.hidden=combos&&!expanded&&i!==0&&i!==(chosenTemplate||1);b.dataset.k=templateKey(p);b.innerHTML='<span class=spark>'+'<i></i>'.repeat(Math.min(15,(p.n||p.blocks.length)*2-1))+'</span><span><b></b><small></small></span><span>›</span>';b.querySelector('b').textContent=name(p);b.querySelector('small').textContent=p.r==='x'||p.n===1?'Sin pausa':val(p.a,p.r)+(p.kind==='rest'?' de descanso':' de trote');if(p.pace)b.querySelector('small').textContent+=' · '+clock(p.pace)+'/km';if(p.blocks){b.querySelector('b').textContent=p.label||p.blocks.length+' bloques';b.querySelector('small').textContent=p.blocks.map(compact).join(' · ')}b.onclick=()=>{
+ if(combos){chosenTemplate=i;expanded=false;list()}
+ load(p)
+ if(combos&&i>=2)$('blockRows').scrollIntoView({block:'center'})
+};$('list').append(b)})}
 let mode='free',connected=false
 function loadOne(p){order=Array.isArray(p.order)?p.order.slice():[];$('last').checked=p.last===true;mode=p.pace?'speed':p.z?'heart':'free';$('pace').value=p.pace||300;$('margin').value=p.margin||10
 for(let k of ['n','u','w','r','a','t','h','c','kind','z'])$(k).value=((k==='w'&&p.u==='s')||(k==='a'&&p.r==='s'))?clock(p[k]):p[k];$('z').value=p.z||3;refresh()}
@@ -60,7 +80,7 @@ $('quickset').replaceChildren()
 let values=p.u==='m'?[200,400,800,1000,1600]:p.u==='s'?[30,60,120,180,300]:p.u==='v'?[1,2,3,4,5]:[]
 for(let x of values){let btn=document.createElement('button');btn.type='button';btn.className=x===p.w?'on':'';btn.textContent=p.u==='v'?x+' v':val(x,p.u);btn.onclick=()=>{$('w').value=p.u==='s'?clock(x):x;refresh()};$('quickset').append(btn)}
 $('star').textContent=fav.some(f=>key(f)===key(p))?'★':'☆';$('star').disabled=!ok
-document.querySelectorAll('.pick').forEach(b=>b.classList.toggle('on',b.dataset.k===key(p)))
+document.querySelectorAll('.pick').forEach(b=>b.classList.toggle('on',b.dataset.k===templateKey(snapshot())))
 $('send').disabled=!ok||busy;$('send').textContent=(busy?'Programando…':connected?'Programar vía Intervals.icu':online?'Vincular para Garmin':'Cómo enviar a Garmin')+' · '+fmt(dates[selected],{day:'numeric',month:'short'})
 paint()
 }
@@ -133,7 +153,7 @@ async function start(){
   try{
    const draft=JSON.parse(sessionStorage.getItem('draft'));sessionStorage.removeItem('draft')
    const i=dates.findIndex(d=>iso(d)===draft.date)
-   if(i>=0){selected=i;tab=draft.tab;calendar();list();load(draft.series)}
+   if(i>=0){selected=i;tab=draft.tab;mixed=!!draft.series.blocks;calendar();list();load(draft.series)}
   }catch{}
   history.replaceState({},'','/')
  }
@@ -275,14 +295,17 @@ const pyramid=combo('Pirámide de pista',...[400,800,1200,800,400].map(m=>block(
 const cut=combo('Escalera descendente',...[1600,1200,800,400].map(m=>block(1,m,90)))
 const timed=combo('Pirámide por tiempo',...[1,2,3,2,1].map(m=>block(1,m*60,60,'s')))
 const extras=[
- [desc,pyramid,timed,combo('Cortas + rápidas',block(5,400,75,'m',150),block(4,200,60))],
- [desc,cut,pyramid,combo('Miles + cuatrocientos',block(4,1000,90,'m',180),block(4,400,60))],
- [desc,combo('Umbral descendente',block(1,3000,180),block(2,2000,120),block(2,1000,90)),combo('Tempo fraccionado',block(3,600,120,'s'),block(4,30,60,'s'))],
- [desc,combo('Bloques largos',block(2,4000,180),block(1,2000)),combo('Progresivo por tiempo',block(1,1200,180,'s'),block(1,900,120,'s'),block(1,600,90,'s'))]
+ [desc,combo('De 800 a 200 m',block(3,800,90),block(4,400,60),block(6,200,45)),combo('Vueltas + minutos',block(3,2,90,'v'),block(4,60,45,'s')),pyramid,timed,combo('Cortas + rápidas',block(5,400,75,'m',150),block(4,200,60))],
+ [desc,combo('Kilómetros + cierre rápido',block(2,2000,150),block(3,1000,90),block(4,400,60)),combo('Tiempo + distancia',block(2,480,120,'s'),block(5,400,60)),cut,pyramid,combo('Miles + cuatrocientos',block(4,1000,90,'m',180),block(4,400,60))],
+ [desc,combo('Fondo + cambios',block(1,5000,180),block(3,1600,120),block(5,60,45,'s')),combo('Escalera por tiempo',block(2,600,150,'s'),block(3,300,90,'s'),block(4,60,60,'s')),combo('Umbral descendente',block(1,3000,180),block(2,2000,120),block(2,1000,90)),combo('Tempo fraccionado',block(3,600,120,'s'),block(4,30,60,'s'))],
+ [desc,combo('Largos + mil metros',block(1,6000,180),block(2,3000,150),block(3,1000,90)),combo('Ritmo + aceleraciones',block(2,900,180,'s'),block(6,200,60)),combo('Bloques largos',block(2,4000,180),block(1,2000)),combo('Progresivo por tiempo',block(1,1200,180,'s'),block(1,900,120,'s'),block(1,600,90,'s'))]
 ]
 let blocks=[],active=0,warm=10,cool=0
 const formatGap=g=>g?clock(g):'Sin pausa'
-const compact=b=>b.n+'×'+(b.u==='m'?b.w:val(b.w,b.u))
+const compact=b=>b.n+'×'+(b.u==='v'?b.w+' v':val(b.w,b.u))
+function templateKey(p){
+ return JSON.stringify(p,(k,v)=>k==='label'?undefined:v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])):v)
+}
 function current(){
  const b=get()
  b.gap=blocks[active]?.gap??120
