@@ -1,14 +1,15 @@
 # Pista
 
-Editor de series de carrera para Cloudflare Workers con archivos estáticos. Hay dos rutas OAuth independientes. Una usa Garmin Connect Training API directamente. La otra usa Intervals.icu con sincronización a Garmin. Una sesión tiene un solo destino activo. No se solicitan contraseñas de Garmin. El editor funciona también sin configurar OAuth.
+Editor de series de carrera en Cloudflare Workers. El primer destino es Garmin Connect mediante un servicio Python compartido. También admite Intervals.icu y Garmin Training API con OAuth. Cada corredor elige un destino por envío y puede usar el editor sin conectar su reloj.
 
 ## Conexiones por corredor
 
 En [Mi cuenta](https://pista.xylent.workers.dev/#conexiones), inicia sesión con Google. Puedes vincular Garmin Connect e Intervals.icu a la misma cuenta de Pista. El botón **Usar** elige el destino de los siguientes entrenos. El editor muestra el destino y la fecha antes de programar. Vincular una cuenta nunca envía un entrenamiento por sí solo.
 
+- Para tu cuenta personal, pulsa **Conectar Garmin**. Escribe tu correo y contraseña de Garmin y, si lo solicita, el código de verificación. De vuelta al editor, revisa el día y pulsa **Programar en Garmin**. Abre el calendario desde el comprobante y sincroniza el reloj.
 - Si Pista tiene un cliente registrado para el servicio, pulsa **Vincular** y acepta los permisos con tu propia cuenta deportiva.
 - Si tienes tu propia aplicación, abre **Configurar** o **Usar mis propias claves**. La guía enlaza con el registro y el portal del proveedor. Usa **Copiar dirección de retorno** en el registro o **Ya tengo las claves** para ir directo al formulario. Introduce el ID y el secreto de cliente OAuth, pulsa **Guardar y vincular** y autoriza el acceso en el proveedor.
-- Si tienes una cuenta personal de Garmin, abre los [ajustes de Intervals.icu](https://intervals.icu/settings) y activa **Upload planned workouts** para carrera en Garmin Connect. Vincula también Intervals.icu con Pista. La sincronización del reloj y la autorización de Pista son independientes.
+- Si prefieres pasar por Intervals.icu, abre los [ajustes de Intervals.icu](https://intervals.icu/settings) y activa **Upload planned workouts** para carrera en Garmin Connect. Vincula también Intervals.icu con Pista. La sincronización del reloj y la autorización de Pista son independientes.
 - Los enlaces de ayuda se abren en otra pestaña. Después de programar, puedes consultar el calendario del destino desde el comprobante. Intervals.icu abre la semana del entreno.
 - Las claves personales de Garmin no permiten programar entrenos. [Intervals.icu requiere OAuth para aplicaciones multiusuario](https://www.intervals.icu/api-terms/). Nunca introduzcas una contraseña de usuario ni una clave personal en estos campos.
 - **Cerrar sesión** conserva las conexiones. Para quitar una, selecciónala y pulsa **Desvincular**. Si guardaste las claves sin completar la autorización, usa **Editar claves** y después **Eliminar claves guardadas**.
@@ -44,7 +45,21 @@ Con Node 24 ejecuta `node personal.mjs` y abre http://localhost:8743/#conexiones
 5. En las variables de ejecución del Worker define INTERVALS_CLIENT_ID, INTERVALS_CLIENT_SECRET y SESSION_SECRET como secretos. Los primeros vienen de la aplicación en Intervals.icu. Para el tercero genera un valor aleatorio independiente con `openssl rand -hex 32`. No guardes estos valores en GitHub ni en archivos públicos. Aplica los cambios y abre nuevamente la URL de producción.
 6. En Intervals.icu conecta Garmin y activa Upload planned workouts para carrera. En Pista abre Conexiones y pulsa Vincular Intervals.icu y concede el permiso. Selecciona una fecha y pulsa Programar. Comprueba el día, las pausas y los ritmos en Intervals.icu, después en Garmin Connect y por último en el reloj sincronizado.
 
-## Garmin directo
+## Garmin Connect con cuenta personal
+
+La conexión usa [python-garminconnect](https://github.com/cyberjunky/python-garminconnect), una biblioteca no oficial. Garmin puede cambiar el acceso, solicitar verificación adicional o bloquear conexiones desde un servidor. El usuario autoriza cada envío al pulsar Programar. Solo se confirma si coinciden el ID del entrenamiento y el día. El envío al calendario no acredita la sincronización física del reloj.
+
+El navegador envía las credenciales por HTTPS al Worker, que las transmite por HTTPS al contenedor de Pista en Render para abrir la sesión de Garmin. Pista no guarda la contraseña ni el código. Durante la verificación, el navegador mantiene en memoria un desafío cifrado ligado a la sesión de Pista durante cinco minutos. D1 limita los intentos de vinculación por cuenta y conserva cifrados el perfil y los tokens de Garmin. La autorización local caduca tras 90 días sin uso y Garmin puede vencerla antes. Desvincular elimina la sesión de Pista para ese destino sin cerrar sesiones de otros dispositivos en Garmin.
+
+### Despliegue del servicio compartido
+
+1. Conserva el secreto del Worker. Lee la clave **pública** de verificación en `/api/connector/key`. Para otra instalación cambia `PISTA_PUBLIC_KEY` en Render. No copies el secreto del Worker al contenedor.
+2. Despliega el directorio `connector/` como servicio Docker con `/health` en Render. Usa un solo proceso Gunicorn para compartir la protección contra repeticiones. El archivo `render.yaml` permite reproducir el servicio. El [plan gratuito](https://render.com/docs/free) puede tardar un minuto en activarse tras un periodo sin uso.
+3. Comprueba que el dominio pertenece a tu servicio antes de establecer `GARMIN_HOST` en `wrangler.jsonc`. Quita el valor si retiras el servicio. Render define `RENDER_EXTERNAL_HOSTNAME`. El servicio comprueba la firma Ed25519, el dominio y la hora de cada petición. No habilites trazas de cuerpos ni almacenamiento local de tokens.
+4. Comprueba `/api/connector/health` en el Worker. La respuesta `ok` confirma una petición firmada al servicio sin iniciar sesión en Garmin. La prueba completa requiere una cuenta de Garmin y un entrenamiento de prueba.
+5. Para las pruebas sin cuentas reales usa Python 3.13 en un entorno virtual, instala `connector/requirements.txt` y ejecuta `python -m unittest discover -s connector`. Ejecuta también `node --test` desde la raíz.
+
+## Garmin Training API para organizaciones
 
 1. Solicita acceso a [Garmin Connect Developer Program](https://developer.garmin.com/gc-developer-program/overview/) con Training API y permiso WORKOUT_IMPORT. Registra exactamente https://TU-DOMINIO/api/garmin/callback como retorno. El acceso personal de lectura no habilita este flujo.
 2. Configura en producción GARMIN_CLIENT_ID, GARMIN_CLIENT_SECRET y SESSION_SECRET como secretos del Worker. Conserva el mismo SESSION_SECRET para ambas rutas. Vincula DB a D1. Intervals.icu no es necesario para Garmin directo.
@@ -60,7 +75,7 @@ Validación pendiente con permisos reales. Probar un bloque corto, una sesión m
 
 ## Comportamiento y límites
 
-En modo de prueba los favoritos se guardan en el navegador. Con OAuth se guardan en D1 por cuenta, hasta 100 por corredor. El borrador se conserva en la pestaña al vincular la cuenta. Con Google, la autorización deportiva se guarda cifrada en D1. Solo el flujo sin cuenta de Google conserva la autorización en una cookie cifrada HttpOnly durante un máximo de 30 días. Cerrar sesión en Pista borra las cookies del navegador. Desvincular solicita también la revocación al proveedor. La tabla de favoritos contiene un identificador derivado del atleta, la referencia y el entrenamiento guardado. No habilites registro de cookies, códigos OAuth ni cuerpos de peticiones.
+En modo de prueba los favoritos se guardan en el navegador. Con OAuth se guardan en D1 por cuenta, hasta 100 por corredor. El borrador se conserva en la pestaña al vincular la cuenta. Con Google, la autorización deportiva se guarda cifrada en D1. Solo el flujo sin cuenta de Google conserva la autorización en una cookie cifrada HttpOnly durante un máximo de 30 días. Cerrar sesión en Pista borra las cookies del navegador. Para las conexiones OAuth, desvincular solicita también la revocación al proveedor. La tabla de favoritos contiene un identificador derivado del atleta, la referencia y el entrenamiento guardado. No habilites registro de cookies, códigos OAuth ni cuerpos de peticiones.
 
 La fecha usa la zona del navegador. La operación upsert reutiliza una referencia por contenido y día. Cambiar una sesión ya enviada crea otra. Gestiona las anteriores desde el calendario de Intervals.icu. La duración estimada usa el centro del rango de ritmo. Los pasos LAP llevan una estimación de un minuto para el calendario y avance manual. El envío exitoso confirma la respuesta de Intervals.icu. El reloj depende de la integración Garmin y la sincronización. No se ha probado con credenciales reales.
 
@@ -91,12 +106,12 @@ Las plantillas son ejemplos adaptables. Las referencias de formatos incluyen htt
 
 Comparte la dirección estable del Worker sin parámetros. El editor recuerda la sesión del navegador y solo abre la selección de cuenta al pedir una conexión. La ruta `/#conexiones` sirve para gestionar la cuenta. En Intervals.icu cada corredor debe habilitar la sincronización con Garmin una vez. No se genera una cuenta adicional de Pista. Los favoritos de Google se conservan al cambiar de destino. Los favoritos de sesiones independientes sin Google no se migran.
 
-En un dispositivo compartido cierra sesión en Pista y en el proveedor. Al cambiar de sesión, el editor descarta borradores y el historial de cambios anterior. Cerrar sesión solo elimina la autorización almacenada en este navegador. Desvincular revoca también el permiso del proveedor. Cada perfil de navegador admite una sesión a la vez.
+En un dispositivo compartido cierra sesión en Pista y en el proveedor. Al cambiar de sesión, el editor descarta borradores y el historial de cambios anterior. Cerrar sesión solo elimina la autorización almacenada en este navegador. Con OAuth, desvincular revoca también el permiso del proveedor. Cada perfil de navegador admite una sesión a la vez.
 
 La ruta anterior /#configuracion abre Conexiones. Los corredores solo ven las opciones de acceso y vinculación disponibles.
 
 ## Puesta en marcha multiusuario
 
-El archivo wrangler.jsonc declara DB para pista-favoritos. Usa Wrangler 4.45 o posterior con permiso de aprovisionar D1. Si tu integración de compilación exige un ID, crea pista-favoritos en D1 y añade database_id a la entrada DB en wrangler.jsonc. Mantén la misma base en cada despliegue de producción. La tabla se crea al consultar favoritos. Configura los secretos en el entorno de ejecución del Worker. El servidor toma el atleta de OAuth y rechaza peticiones de una sesión previa. Los favoritos de prueba no se suben automáticamente. Cada atleta puede quitar sus favoritos con la estrella antes de desconectar.
+El archivo wrangler.jsonc declara DB para pista-favoritos. Usa Wrangler 4.45 o posterior con permiso de aprovisionar D1. Si tu integración de compilación exige un ID, crea pista-favoritos en D1 y añade database_id a la entrada DB en wrangler.jsonc. Mantén la misma base en cada despliegue de producción. La tabla se crea al consultar favoritos. Configura los secretos en el entorno de ejecución del Worker. El servidor toma el atleta de la sesión deportiva verificada y rechaza peticiones de una sesión previa. Los favoritos de prueba no se suben automáticamente. Cada atleta puede quitar sus favoritos con la estrella antes de desconectar.
 
 Para probar en móvil arrastra la empuñadura para cambiar el orden, el título del bloque para ajustar repeticiones y la transición para ajustar el descanso. La fecha también admite arrastre horizontal. La confirmación del calendario de Intervals.icu no acredita recepción en el reloj.

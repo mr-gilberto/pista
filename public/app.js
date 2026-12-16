@@ -115,7 +115,7 @@ document.querySelectorAll('.pick').forEach(b=>{
  b.classList.toggle('on',current);b.setAttribute('aria-pressed',String(current))
 })
 $('send').disabled=!ok||busy
-$('send').textContent=busy?'Programando…':connected?(provider==='garmin'?'Programar en Garmin':'Programar en Intervals.icu')+' · '+fmt(dates[selected],{day:'numeric',month:'short'}):googleUser?'Conectar reloj':config.includes('google')?'Iniciar sesión':online?'Conectar reloj':'Mi cuenta'
+$('send').textContent=busy?'Programando…':connected?(provider!=='intervals'?'Programar en Garmin':'Programar en Intervals.icu')+' · '+fmt(dates[selected],{day:'numeric',month:'short'}):googleUser?'Conectar reloj':config.includes('google')?'Iniciar sesión':online?'Conectar reloj':'Mi cuenta'
 $('undo').disabled=busy||!checkpoints.length
 paint()
 remember()
@@ -202,9 +202,9 @@ $('apply').onclick=()=>{
 let googleUser=false,provider='',available=[],config=[],hasWorker=false,serverError=false
 let linkedAccounts=[],customKeys=[],keyRoute=''
 const canConfigure=()=>googleUser&&config.includes('session')&&config.includes('db')
-const providerName=route=>route==='garmin'?'Garmin Connect':'Intervals.icu'
+const providerName=route=>route==='native'||route==='garmin'?'Garmin Connect':'Intervals.icu'
 function calendarUrl(route,date){
- if(route==='garmin')return 'https://connect.garmin.com/app/calendar'
+ if(route==='garmin'||route==='native')return 'https://connect.garmin.com/app/calendar'
  const monday=new Date(date+'T00:00:00Z')
  monday.setUTCDate(monday.getUTCDate()-(monday.getUTCDay()+6)%7)
  return 'https://intervals.icu/?w='+monday.toISOString().slice(0,10)
@@ -239,7 +239,66 @@ function connect(route){
  }catch{$('linkMessage').textContent='Permite el almacenamiento de sesión para conservar el entreno.';return}
  location.assign(route==='garmin'?'/api/garmin/login':'/api/login')
 }
+let nativeChallenge='',pairing=false
+function showNative(challenge=''){
+ closeKeys()
+ nativeChallenge=challenge
+ $('nativeForm').hidden=false
+ $('nativeCredentials').hidden=!!challenge
+ $('nativeVerify').hidden=!challenge
+ $('nativeEmail').disabled=$('nativePassword').disabled=!!challenge
+ $('nativeCode').disabled=!challenge
+ $('nativeSubmit').textContent=challenge?'Verificar código':'Conectar mi cuenta'
+ $('linkMessage').textContent=''
+ renderAccount()
+ $(challenge?'nativeCode':'nativeEmail').focus()
+}
+function closeNative(){
+ nativeChallenge=''
+ $('nativeEmail').value=$('nativePassword').value=$('nativeCode').value=''
+ $('nativeForm').hidden=true
+ $('nativeMessage').textContent=''
+}
+$('nativeCancel').onclick=()=>{closeNative();renderAccount();$('linkNative').focus()}
+$('nativeForm').onsubmit=async e=>{
+ e.preventDefault()
+ if(!canConfigure()||!available.includes('native')||accountChange||checking||busy||serverError)return
+ const input=nativeChallenge?{challenge:nativeChallenge,code:$('nativeCode').value.trim()}:
+  {email:$('nativeEmail').value.trim(),password:$('nativePassword').value}
+ $('nativePassword').value=$('nativeCode').value=''
+ const message=$('nativeMessage')
+ pairing=accountChange=true
+ renderAccount()
+ message.textContent='Conectando con Garmin… Puede tardar un minuto.'
+ try{
+  const res=await fetch('/api/native',{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sessionId},body:JSON.stringify(input)})
+  const text=await res.text()
+  if(res.status===202){
+   if(accountPage)showNative(text)
+   return
+  }
+  if(res.status===401||res.headers.get('X-Pista-Stale')){
+   accountChange=false;closeNative();await checkSession(true);openLogin()
+   $('linkMessage').textContent='Cambió tu sesión. Revisa tu cuenta.'
+   return
+  }
+  if(!res.ok){
+   if(res.status===410)showNative()
+   message.textContent=[400,410,422,429,502].includes(res.status)?text:'No se pudo conectar. Inténtalo de nuevo.'
+   return
+  }
+  accountChange=false;closeNative()
+  if(!await checkSession())return
+  notifyTabs()
+  if(provider==='native'){
+   page('')
+   $('msg').textContent='Garmin conectado. Elige la fecha y pulsa Programar en Garmin.'
+  }else $('linkMessage').textContent='Revisa el destino antes de programar.'
+ }catch{message.textContent='Se interrumpió la conexión. Revisa tu cuenta antes de volver a intentar.'}
+ finally{pairing=accountChange=false;renderAccount()}
+}
 function closeKeys(){
+ closeNative()
  keyRoute=''
  $('clientId').value=$('clientSecret').value=''
  $('connectionForm').hidden=true
@@ -461,6 +520,20 @@ function renderAccount(){
  $('star').hidden=personal
  if(!accountPage||!googleUser||serverError)closeKeys()
  for(const id of ['saveKeys','removeKeys','cancelKeys','useIntervals'])$(id).disabled=accountChange||checking
+ const nativeReady=canConfigure()&&available.includes('native')
+ $('nativeCard').hidden=!showDest||!nativeReady
+ const linkedNative=linkedAccounts.includes('native')
+ $('nativeState').textContent=provider==='native'?'Destino actual':linkedNative?'Vinculado':''
+ $('nativeCalendar').hidden=!linkedNative
+ if(linkedNative)$('nativeCalendar').href=calendarUrl('native')
+ $('linkNative').hidden=provider==='native'||!$('nativeForm').hidden
+ $('linkNative').disabled=accountChange||checking||busy
+ $('linkNative').textContent=linkedNative?'Usar Garmin':'Conectar Garmin'
+ $('linkNative').onclick=()=>linkedNative?changeConnection('select','native'):showNative()
+ $('nativeSubmit').disabled=$('nativeCancel').disabled=accountChange||checking
+ $('nativeSubmit').textContent=pairing?'Conectando…':nativeChallenge?'Verificar código':'Conectar mi cuenta'
+ $('nativePassword').readOnly=$('nativeCode').readOnly=$('nativeEmail').readOnly=pairing
+ $('revokeHint').textContent=provider==='native'?'Pista borrará la sesión guardada de Garmin. Tus entrenos seguirán en el calendario.':'Se revocará el permiso y se borrarán las claves guardadas para este destino.'
  for(const [route,label,id] of [['garmin','Garmin','linkGarmin'],['intervals','Intervals.icu','linkIntervals']]){
   const active=connected&&provider===route,linked=active||linkedAccounts.includes(route),ready=available.includes(route)
   const personalRoute=personal&&route==='intervals'
@@ -481,6 +554,8 @@ function renderAccount(){
   calendarLink.hidden=!linked
   if(linked)calendarLink.href=calendarUrl(route,iso(dates[selected]))
  }
+ $('business').hidden=$('garminCard').hidden
+ if(showDest&&(!nativeReady||linkedAccounts.includes('garmin')||keyRoute==='garmin'))$('business').open=true
  $('bridgeSteps').hidden=!(connected&&provider==='intervals'||linkedAccounts.includes('intervals'))
  $('manageAccount').hidden=!sessionId
  $('returnEditor').textContent=connected?'Volver al entreno':'Continuar al entreno'
@@ -552,7 +627,7 @@ async function checkSession(revisit=false){
   if(!res.ok||!['ok','off','demo'].includes(result))throw Error()
   nextSid=res.headers.get('X-Pista-Session')||''
   nextProvider=res.headers.get('X-Pista-Provider')||''
-  if(result==='ok'&&(!nextSid||!['garmin','intervals','google'].includes(nextProvider)))throw Error()
+  if(result==='ok'&&(!nextSid||!['native','garmin','intervals','google'].includes(nextProvider)))throw Error()
   googleUser=res.headers.get('X-Pista-Identity')==='google'
   available=(res.headers.get('X-Pista-Providers')||'').split(',').filter(Boolean)
   linkedAccounts=(res.headers.get('X-Pista-Linked')||'').split(',').filter(Boolean)

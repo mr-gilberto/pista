@@ -220,10 +220,17 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #12
 #auth #jumpToKeys{font-size:14px;text-decoration:underline;margin:0}
 #auth #copyUri{color:#24513e;background:#f2f6ef;border:1px solid #dae5d7;margin-top:8px;font-size:14px}
 #auth .calendarLink{display:flex;align-items:center;justify-content:center;min-height:44px;font-size:14px;font-weight:600}
-#connectionForm label{display:block;margin:14px 0;font-weight:600}
-#connectionForm input{font-weight:400}
+#nativeForm label,#connectionForm label{display:block;margin:14px 0;font-weight:600}
+#nativeForm input,#connectionForm input{font-weight:400}
 #connectionForm a{padding:8px;font-size:14px;text-align:center}
-#auth #connectionError{color:#8b2716}
+#auth #nativeForm{border-top:1px solid #dce1dc;margin-top:14px}
+#auth #nativeForm p{font-size:14px}
+#auth #nativeForm input{cursor:text;padding:12px}
+#auth #nativeForm a{color:#21543c}
+#nativeCode{text-align:center;letter-spacing:.2em;font-variant-numeric:tabular-nums}
+#nativeMessage:empty{display:none}
+#business summary{padding:12px 4px;color:#40574c}
+#auth #nativeMessage,#auth #connectionError{color:#8b2716}
 #connectionError:empty{display:none}
 #auth #returnUri{display:block;font:13px/1.5 monospace;overflow-wrap:anywhere;padding:10px;background:#f4f5f0;border-radius:10px;user-select:all;margin-top:8px}
 #auth button:disabled{opacity:.55;cursor:default}
@@ -277,12 +284,26 @@ body:has(#auth:not([hidden])){padding-bottom:0}
   </div>
   <a id=previewLink class=accountLink hidden href="https://pista.xylent.workers.dev/#conexiones" target=_blank rel=noopener>Abrir Pista</a>
   <div id=destinations hidden>
-   <div class=provider id=garminCard hidden>
-    <div class=row><h2>Garmin Connect</h2><small id=garminState></small></div>
-    <p>Elige cómo llevar tus entrenos al reloj.</p>
-    <button class=on id=linkGarmin>Vincular Garmin</button>
-    <button class=secondary id=garminKeys hidden>Editar claves</button>
-    <a class="calendarLink outbound" id=garminCalendar target=_blank rel="noopener noreferrer" hidden>Ver calendario de Garmin</a>
+   <div class=provider id=nativeCard hidden>
+    <div class=row><h2>Garmin Connect</h2><small id=nativeState></small></div>
+    <p>Programa tus entrenos directamente en tu calendario de Garmin.</p>
+    <button class=on id=linkNative>Conectar Garmin</button>
+    <form id=nativeForm method=post autocomplete=off hidden>
+     <div id=nativeCredentials>
+      <p>Esta conexión no oficial usa tu cuenta de Garmin. Pista procesa tu contraseña solo para iniciar sesión y guarda la sesión cifrada.</p>
+      <label>Correo de Garmin<input id=nativeEmail type=email required maxlength=254 autocomplete=off autocapitalize=none spellcheck=false></label>
+      <label>Contraseña de Garmin<input id=nativePassword type=password required maxlength=1024 autocomplete=off></label>
+      <a class="calendarLink outbound" href="https://connect.garmin.com/signin/" target=_blank rel="noopener noreferrer">Revisar mi acceso en Garmin</a>
+     </div>
+     <div id=nativeVerify hidden>
+      <p>Escribe el código de verificación que te envió Garmin. Tienes cinco minutos.</p>
+      <label>Código de Garmin<input id=nativeCode inputmode=numeric pattern="[0-9]{4,10}" maxlength=10 autocomplete=one-time-code required disabled></label>
+     </div>
+     <p role=status id=nativeMessage></p>
+     <button class=on id=nativeSubmit>Conectar mi cuenta</button>
+     <button type=button class=secondary id=nativeCancel>Cancelar</button>
+    </form>
+    <a class="calendarLink outbound" id=nativeCalendar target=_blank rel="noopener noreferrer" hidden>Ver calendario de Garmin</a>
    </div>
    <div class=provider id=intervalsCard hidden>
     <div class=row><h2>Intervals.icu</h2><small id=intervalsState></small></div>
@@ -301,6 +322,16 @@ body:has(#auth:not([hidden])){padding-bottom:0}
      <a id=intervalsSettings class="accountLink outbound" href="https://intervals.icu/settings" target=_blank rel="noopener noreferrer">Abrir ajustes de Intervals.icu</a>
     </div>
    </div>
+   <details id=business hidden>
+    <summary>Acceso para organizaciones</summary>
+   <div class=provider id=garminCard hidden>
+    <div class=row><h2>Garmin Training API</h2><small id=garminState></small></div>
+    <p>Para organizaciones con acceso oficial de Garmin.</p>
+    <button class=on id=linkGarmin>Vincular Garmin</button>
+    <button class=secondary id=garminKeys hidden>Editar claves</button>
+    <a class="calendarLink outbound" id=garminCalendar target=_blank rel="noopener noreferrer" hidden>Ver calendario de Garmin</a>
+   </div>
+   </details>
    <form id=connectionForm hidden autocomplete=off tabindex=-1>
     <div id=personalGarmin hidden>
      <b>¿Garmin te dio una sola clave?</b>
@@ -348,7 +379,7 @@ body:has(#auth:not([hidden])){padding-bottom:0}
    <button class=cta id=returnEditor>Continuar al entreno</button>
    <div id=revokeOptions hidden>
     <button id=logout>Desvincular reloj</button>
-    <small>Se revocará el permiso y se borrarán las claves guardadas para este destino.</small>
+    <small id=revokeHint>Se revocará el permiso y se borrarán las claves guardadas para este destino.</small>
    </div>
    <button id=signout>Cerrar sesión</button>
   </div>

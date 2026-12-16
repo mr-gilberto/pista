@@ -401,3 +401,43 @@ test('Calendar links use the chosen provider and the Monday of the scheduled loc
  assert.equal(read("calendarUrl('intervals','2027-01-03')"),'https://intervals.icu/?w=2026-12-28')
  assert.equal(read("calendarUrl('intervals','2027-01-04')"),'https://intervals.icu/?w=2027-01-04')
 })
+
+test('Garmin personal uses MFA without developer keys, clears inputs and preserves the workout',async()=>{
+ const location={protocol:'https:',origin:'https://pista.example',hostname:'pista.example',hash:'#conexiones',pathname:'/'}
+ let linked=false
+ const fetch=async(path,opts)=>{
+  if(path==='/api/favorites')return Response.json([])
+  if(path==='/api/native'){
+   const input=JSON.parse(opts.body)
+   if(!input.code){
+    assert.deepEqual(input,{email:'test@example.org',password:'test-password'})
+    return new Response('sealed',{status:202})
+   }
+   assert.deepEqual(input,{challenge:'sealed',code:'000123'})
+   linked=true
+   return new Response('ok')
+  }
+  return new Response('ok',{headers:{'X-Pista-Config':'google,db,session','X-Pista-Session':linked?'new':'initial',
+   'X-Pista-Identity':'google','X-Pista-Providers':'native','X-Pista-Linked':linked?'native':'','X-Pista-Provider':linked?'native':'google'}})
+ }
+ const {get,read}=editor({fetch,location})
+ await new Promise(r=>setImmediate(r))
+ const draft=JSON.stringify(read('snapshot()'))
+ assert.equal(get('nativeCard').hidden,false)
+ get('linkNative').onclick()
+ assert.equal(get('connectionForm').hidden,true)
+ get('nativeEmail').value='test@example.org'
+ get('nativePassword').value='test-password'
+ const submit=()=>get('nativeForm').onsubmit({preventDefault(){}})
+ await submit()
+ assert.equal(get('nativePassword').value,'')
+ assert.equal(get('nativeCredentials').hidden,true)
+ assert.equal(get('nativeCode').disabled,false)
+ get('nativeCode').value='000123'
+ await submit()
+ assert.equal(get('nativeCode').value,'')
+ assert.equal(read('nativeChallenge'),'')
+ assert.equal(get('nativeCalendar').href,'https://connect.garmin.com/app/calendar')
+ assert.match(get('send').textContent,/Programar en Garmin/)
+ assert.equal(JSON.stringify(read('snapshot()')),draft)
+})
