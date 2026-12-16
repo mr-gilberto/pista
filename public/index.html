@@ -160,6 +160,11 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #12
  #builder .chips button{flex-grow:1}
 }
 @media(max-width:370px){#builder #workChoices{grid-template-columns:repeat(4,1fr)}.bookends label{font-size:12px}#status{font-size:12px}}
+#removeScheduled{width:100%;min-height:48px;border:1px solid #ddc6bd;background:#fff;color:#942f18;font-weight:600}
+#removeDialog .row{flex-wrap:nowrap;align-items:stretch}
+#removeDialog button{flex:1;min-height:46px;font-weight:600}
+#confirmRemoval{background:#982f19;color:#fff;border-color:#982f19}
+#removalName{font-weight:600;overflow-wrap:anywhere}
 #receipt:not(:empty){background:#e7f1e6;padding:7px 10px;border-radius:9px;font-size:13px;line-height:1.35;margin-bottom:6px;max-height:68px;overflow:auto}
 #dock #receipt:has(a){max-height:none;padding-bottom:0}
 #receipt a{display:inline-flex;align-items:center;min-height:44px;font-weight:600;color:#185444}
@@ -258,7 +263,16 @@ body:has(#auth:not([hidden])){padding-bottom:0}
 <label id=styleLabel>Durante la pausa<select id=kind><option value=recovery>Trote suave</option><option value=rest>Descanso</option></select></label>
 </div>
 <div class=row id=quickset></div><details id=edges><summary id=extras></summary><div class=fields><label>Calentar · min<input id=h type=number min=0 max=180 required></label><label>Enfriar (min)<input id=c type=number min=0 max=180 required></label></div></details>
-</form></details><div id=dock><div id=receipt role=status></div><div class=row id=summary></div><button class=cta id=send type=submit form=editor></button><div role=status id=msg></div></div><button type=button id=export>Exportar sesión · JSON</button></article></div></main>
+</form></details><div id=dock><div id=receipt role=status></div><div class=row id=summary></div><button class=cta id=send type=submit form=editor></button><button type=button id=removeScheduled hidden>Quitar del calendario</button><div role=status id=msg></div></div><button type=button id=export>Exportar sesión · JSON</button></article></div></main>
+<dialog id=removeDialog aria-labelledby=removalTitle aria-describedby="removalName removalDetail">
+ <h2 id=removalTitle>¿Quitar este entreno de Garmin?</h2>
+ <p id=removalName></p>
+ <p id=removalDetail>Se quitará solo de ese día del calendario. Conservarás la plantilla y tus favoritos.</p>
+ <div class=row>
+  <button type=button id=cancelRemoval autofocus>Cancelar</button>
+  <button type=button id=confirmRemoval>Quitar de Garmin</button>
+ </div>
+</dialog>
 <dialog id=timer><h2 id=what></h2><div class=row><small>Minutos</small><small id=secLabel>Segundos</small></div><div id=wheels><div id=mins class=wheel></div><b id=colon>:</b><div id=secs class=wheel></div></div><div id=quick class=row></div><div class=row><button id=cancel>Cancelar</button><button class=on id=apply>Aplicar</button></div></dialog>
 <dialog id=builder aria-labelledby=buildTitle>
  <div class=row><h2 id=buildTitle>Añadir bloque</h2><button id=cancelBlock aria-label="Cerrar">✕</button></div>

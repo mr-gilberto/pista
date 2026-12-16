@@ -39,17 +39,23 @@ export function garminWorkout(p,workoutName){
 }
 const base='https://apis.garmin.com'
 const id=value=>/^[1-9]\d{0,18}$/.test(String(value))&&(typeof value==='string'||Number.isSafeInteger(value))
-export async function reserve({db,owner,ref,reply,canVerify=false,checkOnly=false}){
+export async function ensureDeliveries(db){
  await db.prepare('CREATE TABLE IF NOT EXISTS deliveries (owner TEXT, ref TEXT, status TEXT, workout TEXT, PRIMARY KEY(owner,ref))').run()
+}
+export async function reserve({db,owner,ref,reply,canVerify=false,checkOnly=false}){
+ await ensureDeliveries(db)
  const query=(sql,...values)=>db.prepare(sql).bind(...values,owner,ref)
  const save=(status,workoutId='')=>query('UPDATE deliveries SET status=?,workout=? WHERE owner=? AND ref=?',status,String(workoutId)).run()
  const created=!checkOnly&&await query("INSERT OR IGNORE INTO deliveries(status,owner,ref) VALUES('pending',?,?)").run()
  let workoutId
  if(!created||!created.meta.changes){
   const prior=await query('SELECT status,workout FROM deliveries WHERE owner=? AND ref=?').first()
-  if(prior?.status==='done')return reply('Ya se confirmó este envío a Garmin Connect. No se duplicó.')
-  if(canVerify&&prior?.status==='pending'&&id(prior.workout))
-   return {verify:true,workoutId:prior.workout,save}
+  if(prior?.status==='done')return reply(checkOnly?'Ya se confirmó este entreno en Garmin Connect.':'Ya se confirmó este envío a Garmin Connect. No se duplicó.')
+  if(canVerify&&prior?.status==='pending'&&id(prior.workout)){
+   const confirm=()=>db.prepare("UPDATE deliveries SET status='done' WHERE owner=? AND ref=? AND status='pending' AND workout=?")
+    .bind(owner,ref,prior.workout).run()
+   return {verify:true,workoutId:prior.workout,confirm}
+  }
   if(checkOnly)return reply(null,204)
   if(prior?.status!=='retry'||!(await query("UPDATE deliveries SET status='pending' WHERE status='retry' AND owner=? AND ref=?").run()).meta.changes)
    return reply('Hay un envío en curso o sin confirmar. Revisa Garmin Connect antes de repetir.',409)

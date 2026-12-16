@@ -463,3 +463,35 @@ test('pending Garmin sessions recheck on load and on tap without re-sending',asy
  assert.deepEqual(requests[0].payload,requests[1].payload)
  assert.match(get('receipt').textContent,/Confirmado en el calendario/)
 })
+
+test('removal confirmation belongs to the displayed workout and date and cancel sends nothing',async()=>{
+ const location={protocol:'https:',origin:'https://pista.example',hostname:'pista.example',hash:'',pathname:'/'}
+ const requests=[]
+ const fetch=async(path,opts)=>{
+  if(path==='/api/favorites')return Response.json([])
+  if(path==='/api/status')return new Response('ok',{headers:{'X-Pista-Config':'google,db,session','X-Pista-Identity':'google',
+   'X-Pista-Session':'current','X-Pista-Provider':'native','X-Pista-Providers':'native','X-Pista-Linked':'native'}})
+  requests.push({path,payload:JSON.parse(opts.body)})
+  return new Response(path.endsWith('check')?'Ya se confirmó el envío':'Entreno quitado')
+ }
+ const {get}=editor({fetch,location})
+ await new Promise(r=>setImmediate(r))
+ assert.equal(get('removeScheduled').hidden,false)
+ assert.equal(get('send').hidden,true)
+ get('removeScheduled').onclick()
+ assert.match(get('removalName').textContent,/2000.*1600.*1200/)
+ get('cancelRemoval').onclick()
+ assert.equal(requests.length,1)
+ get('removeScheduled').onclick()
+ get('days').children[1].onclick()
+ assert.equal(get('removeScheduled').hidden,true)
+ await get('confirmRemoval').onclick()
+ assert.equal(requests.length,1)
+ get('days').children[0].onclick()
+ get('removeScheduled').onclick()
+ await get('confirmRemoval').onclick()
+ assert.equal(get('removeScheduled').hidden,true)
+ assert.equal(get('send').hidden,false)
+ assert.deepEqual(requests.map(r=>r.path),['/api/native/check','/api/native/remove'])
+ assert.deepEqual(requests[1].payload,{...requests[0].payload,confirm:true})
+})

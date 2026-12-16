@@ -402,3 +402,38 @@ test('native login limits attempts per runner and keeps provider errors private'
  assert.equal((await request('native',nativeInput)).status,429)
  assert.equal(calls,8)
 })
+
+test('only a confirmed native occurrence can be removed and the next send reuses the template',async t=>{
+ const actions=[]
+ let allow=false
+ const {db,request,login}=nativeServer(t,msg=>{
+  if(msg.action==='login')return Response.json(nativeResult)
+  actions.push(msg.action)
+  if(msg.action!=='send'){
+   assert.equal(msg.workoutId,'789')
+   assert.equal(msg.profile,'123')
+   assert.equal(msg.date,nativeRun.date)
+   assert.equal(msg.workout,undefined)
+  }
+  if(msg.action==='unschedule')return Response.json({...nativeResult,workoutId:'789',removal:allow?'removed':'blocked'})
+  return Response.json({...nativeResult,confirmed:true,workoutId:'789'})
+ })
+ await login(true);await request('status')
+ await request('native',nativeInput);await request('status')
+ const remove=(extras={})=>request('native/remove',{...nativeRun,confirm:true,workoutId:'forged',...extras})
+ assert.equal((await request('send',nativeRun)).status,200)
+ assert.equal((await remove({confirm:false})).status,400)
+ assert.equal((await remove({series:{...nativeRun.series,w:400}})).status,409)
+ assert.equal((await remove({provider:'intervals'})).status,409)
+ assert.deepEqual(actions,['send'])
+ assert.equal((await remove()).status,409)
+ assert.equal(db.prepare('SELECT status FROM deliveries').get().status,'done')
+ allow=true
+ const response=await Promise.all([remove(),remove()])
+ assert.deepEqual(response.map(x=>x.status).sort(),[200,409])
+ assert.equal((await remove()).status,409)
+ assert.equal((await request('native/check',nativeRun)).status,204)
+ assert.equal(db.prepare('SELECT workout FROM deliveries').get().workout,'789')
+ assert.equal((await request('send',nativeRun)).status,200)
+ assert.deepEqual(actions,['send','unschedule','unschedule','schedule'])
+})

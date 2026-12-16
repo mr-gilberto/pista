@@ -1,7 +1,7 @@
 import {googleAccount,googleReady,legacyReady} from './google.mjs'
 import {garminWorkout,deliver} from './garmin.mjs'
 import {connections,credentials,grant} from './connections.mjs'
-import {publicKey,configured,healthy,pair,sendNative} from './native.mjs'
+import {publicKey,configured,healthy,pair,sendNative,removeNative} from './native.mjs'
 const enc=new TextEncoder()
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)))
@@ -290,16 +290,18 @@ export default {async fetch(req,env){
   headers.set('Content-Type','application/json')
   return reply(JSON.stringify(rows.results.map(row=>JSON.parse(row.payload))))
  }
- const checkOnly=path==='/api/native/check'
- if(checkOnly&&current!=='native')return reply('Cambió el destino. Recarga Pista.',409)
- if(path!=='/api/send'&&!checkOnly)return reply('Ruta desconocida',404)
+ const checkOnly=path==='/api/native/check',remove=path==='/api/native/remove'
+ if((checkOnly||remove)&&current!=='native')return reply('Cambió el destino. Recarga Pista.',409)
+ if(path!=='/api/send'&&!checkOnly&&!remove)return reply('Ruta desconocida',404)
  let workout,data
  try{const text=await req.text();requireValue(text.length<16384);data=JSON.parse(text);workout=event(data)}catch{return reply('Revisa la fecha y los valores del entrenamiento.',400)}
  if(data.provider&&data.provider!==current)return reply('Cambió el destino. Recarga Pista.',409)
+ if(remove&&(data.provider!=='native'||data.confirm!==true))return reply('Confirma qué entreno quieres quitar.',400)
  if(current==='garmin'||current==='native'){
   const payload=garminWorkout(data.series,workout.name)
   const delivery={workout:payload,date:data.date,ref:b64(await hash(JSON.stringify([data.date,payload]))),reply}
-  const result=current==='native'?await sendNative({...delivery,env,session,vault,checkOnly}):
+  const result=remove?await removeNative({...delivery,env,session,vault}):
+   current==='native'?await sendNative({...delivery,env,session,vault,checkOnly}):
    await deliver({...delivery,db:env.DB,owner:session.owner,token:session.token})
   if(result.status===401)return await reconnect('Vuelve a conectar Garmin y revisa el calendario.')
   return result

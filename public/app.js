@@ -5,7 +5,8 @@ const $=id=>document.getElementById(id), races=['5K','10K','21K','Maratón','★
 [[4,'m',2000,120],[3,'m',3000,180],[5,'s',480,120],[6,'v',4,90],[3,'s',720,180]],
 [[3,'m',5000,240],[4,'m',3000,180],[3,'s',1200,240],[5,'v',5,120],[2,'m',8000,300]]]
 let fav=[],tab=0,selected=0,busy=false,online=false
-let pendingDelivery='',verifying=false
+const nativeDeliveries=new Map()
+let receiptFor='',removalTarget='',verifying=false,removing=false
 const clock=x=>Math.floor(x/60)+':'+String(x%60).padStart(2,'0'), read=(x,u)=>u==='s'?(/^\d{1,3}:[0-5]\d$/.test(x)?60*Number(x.split(':')[0])+Number(x.slice(-2)):NaN):Number(x)
 const val=(x,u)=>u==='s'?clock(x):u==='l'?'LAP':u==='v'?x+(x===1?' vuelta':' vueltas'):x+' m'
 const name=p=>p.n+' × '+val(p.w,p.u), key=p=>JSON.stringify(p)
@@ -116,7 +117,14 @@ document.querySelectorAll('.pick').forEach(b=>{
  b.classList.toggle('on',current);b.setAttribute('aria-pressed',String(current))
 })
 $('send').disabled=!ok||busy
-const pending=provider==='native'&&pendingDelivery===key([sessionId,iso(dates[selected]),signature])
+const delivery=key([sessionId,iso(dates[selected]),signature])
+const status=provider==='native'&&nativeDeliveries.get(delivery)
+const pending=status==='pending',scheduled=status==='done'
+$('send').hidden=scheduled
+$('removeScheduled').hidden=!scheduled
+$('removeScheduled').disabled=busy||!ok
+$('removeScheduled').textContent=removing?'Quitando…':'Quitar del calendario'
+if(receiptFor)$('receipt').hidden=receiptFor!==delivery
 const action=pending?'Comprobar en Garmin':provider==='intervals'?'Programar en Intervals.icu':'Programar en Garmin'
 $('send').textContent=busy?(verifying?'Comprobando…':'Programando…'):connected?action+' · '+fmt(dates[selected],{day:'numeric',month:'short'}):googleUser?'Conectar reloj':config.includes('google')?'Iniciar sesión':online?'Conectar reloj':'Mi cuenta'
 $('undo').disabled=busy||!checkpoints.length
@@ -130,20 +138,47 @@ $('star').onclick=()=>{if(!sessionId&&!sitePreview){openLogin();$('linkMessage')
 $('editor').onkeydown=e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&!e.target.readOnly)e.preventDefault()}
 $('editor').onsubmit=async e=>{
  e.preventDefault()
- if(busy||$('send').disabled)return
+ if(busy||$('send').disabled||$('send').hidden)return
  if(!connected||serverError||checking||accountChange){openLogin();return}
  return submitWorkout()
 }
-async function submitWorkout(restore=false){
+function chosenDelivery(){
+ return key([sessionId,iso(dates[selected]),templateKey(snapshot())])
+}
+$('removeScheduled').onclick=()=>{
+ if(busy||checking||accountChange||serverError||provider!=='native'||nativeDeliveries.get(chosenDelivery())!=='done')return
+ removalTarget=chosenDelivery()
+ const series=snapshot()
+ const title=(series.blocks||[series]).map(name).join(' + ')
+ const date=fmt(dates[selected],{weekday:'long',day:'numeric',month:'long'})
+ $('removalName').textContent=title+' · '+date
+ $('removeDialog').showModal()
+}
+$('cancelRemoval').onclick=()=>{removalTarget='';$('removeDialog').close()}
+$('removeDialog').oncancel=()=>{removalTarget=''}
+$('confirmRemoval').onclick=()=>{
+ const target=removalTarget
+ removalTarget=''
+ $('removeDialog').close()
+ if(!target||nativeDeliveries.get(target)!=='done'||target!==chosenDelivery()||provider!=='native'||busy||checking||accountChange||serverError){
+  $('msg').textContent='Revisa el entreno y la cuenta antes de quitarlo.'
+  return
+ }
+ return submitWorkout('remove')
+}
+async function submitWorkout(operation='send'){
+ const restore=operation==='check',remove=operation==='remove'
  const sid=sessionId
  const payload={provider,date:iso(dates[selected]),series:snapshot(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone}
  const delivery=key([sid,payload.date,templateKey(payload.series)])
- const checkOnly=restore||provider==='native'&&pendingDelivery===delivery
- busy=true;verifying=checkOnly;refresh()
- $('msg').textContent=checkOnly?'Comprobando…':'Programando…'
+ const checkOnly=restore||!remove&&provider==='native'&&nativeDeliveries.get(delivery)==='pending'
+ const route=remove?'/api/native/remove':checkOnly?'/api/native/check':'/api/send'
+ if(remove)payload.confirm=true
+ busy=true;verifying=checkOnly;removing=remove;refresh()
+ $('msg').textContent=remove?'Quitando del calendario…':checkOnly?'Comprobando…':'Programando…'
  let note=''
  try{
-  const res=await fetch(checkOnly?'/api/native/check':'/api/send',{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sid},body:JSON.stringify(payload)})
+  const res=await fetch(route,{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sid},body:JSON.stringify(payload)})
   const text=await res.text()
   if(sid!==sessionId)return
   if(res.status===401&&googleUser&&!res.headers.get('X-Pista-Stale')){
@@ -158,14 +193,18 @@ async function submitWorkout(restore=false){
    return
   }
   if(restore&&(!res.ok||res.status===204))return
-  if(provider==='native'&&res.status===202)pendingDelivery=delivery
-  else if(pendingDelivery===delivery&&res.ok)pendingDelivery=''
+  if(provider==='native'&&res.ok){
+   if(remove||res.status===204)nativeDeliveries.delete(delivery)
+   else nativeDeliveries.set(delivery,res.status===202?'pending':'done')
+  }
   note=payload.date+' · '+(text||'Revisa tu calendario de Garmin Connect.')
  }catch{
-  if(!restore)note=checkOnly?'No se pudo comprobar. No se repitió el envío.':'Conexión interrumpida. Revisa el calendario de destino antes de repetir.'
+  if(!restore)note=remove?'No se pudo confirmar que se quitó. Revisa el calendario de Garmin.':checkOnly?'No se pudo comprobar. No se repitió el envío.':'Conexión interrumpida. Revisa el calendario de destino antes de repetir.'
  }finally{
-  busy=verifying=false;refresh()
-  if(sid===sessionId&&note&&(!restore||delivery===key([sid,iso(dates[selected]),templateKey(snapshot())]))){
+  busy=removing=verifying=false;refresh()
+  if(sid===sessionId&&note&&(!restore||delivery===chosenDelivery())){
+   receiptFor=payload.provider==='native'?delivery:''
+   $('receipt').hidden=payload.provider==='native'&&delivery!==chosenDelivery()
    $('receipt').textContent=note
    const link=document.createElement('a')
    link.href=calendarUrl(payload.provider,payload.date)
@@ -238,7 +277,11 @@ function state(ok){
  if(ok&&config.includes('db'))syncFavorites('list')
 }
 function clearPersonal(){
- pendingDelivery=''
+ nativeDeliveries.clear()
+ removalTarget=''
+ receiptFor=''
+ $('receipt').hidden=false
+ if($('removeDialog').open)$('removeDialog').close()
  closeKeys()
  sessionId='';provider='';connected=false;fav=[]
  for(const id of ['timer','builder'])if($(id).open)$(id).close()
@@ -660,6 +703,7 @@ async function checkSession(revisit=false){
  checking=false
  online=['ok','off'].includes(result)
  if(revisit&&old!==nextSid)clearPersonal()
+ if(old!==nextSid)nativeDeliveries.clear()
  sessionId=nextSid;provider=nextProvider
  if(!revisit||old!==nextSid||(!connected&&online!==wasOnline))state(result==='ok')
  if(revisit&&old!==nextSid)$('msg').textContent='La sesión cambió. Verifica la cuenta antes de programar.'
@@ -676,7 +720,7 @@ async function start(){
   try{guest=sessionStorage.getItem('pista-guest')==='1'}catch{}
   if(config.includes('google')&&!sessionId&&!guest&&!accountPage){openLogin();return}
   // Check a previous delivery of this exact workout without authorizing a new send.
-  if(provider==='native'&&!accountPage&&!busy&&!$('send').disabled)await submitWorkout(true)
+  if(provider==='native'&&!accountPage&&!busy&&!$('send').disabled)await submitWorkout('check')
   return
  }
  history.replaceState({},'','/')

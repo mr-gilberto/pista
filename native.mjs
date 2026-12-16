@@ -1,4 +1,4 @@
-import {reserve} from './garmin.mjs'
+import {reserve,ensureDeliveries} from './garmin.mjs'
 // Only the public verification key leaves Pista. Separate this key from cookie and D1 encryption.
 const enc=new TextEncoder()
 async function signingKey(env){
@@ -91,18 +91,18 @@ export async function sendNative({env,session,vault,ref,workout,date,reply,check
   const {status,data}=result
   if(status===401)return reply('Vuelve a conectar Garmin.',401)
   if(status!==200||!valid(data)||data.profile!==session.profile||data.workoutId!==workoutId)return pending()
-  if(data.confirmed===true)await save('done',workoutId)
+  if(data.confirmed===true&&!(await reservation.confirm()).meta.changes)return pending()
   Object.assign(vault.data.native.auth,{token:data.token,expires:expiry()})
   await vault.save({renew:true})
   return data.confirmed===true?reply('Confirmado en el calendario de Garmin Connect. Sincroniza tu reloj.'):pending()
  }
- const {status,data}=await call(env,'send',{...account,workout})
+ const {status,data}=workoutId?await call(env,'schedule',{...account,workoutId}):await call(env,'send',{...account,workout})
  if([401,429,503].includes(status)){
   // These responses are issued only before the connector attempts an upload.
-  await save('retry')
+  await save('retry',workoutId)
   return reply(status===429?wait:'No se inició el envío. Vuelve a conectar Garmin.',status)
  }
- if(status!==200||!valid(data)||data.profile!==session.profile)throw Error()
+ if(status!==200||!valid(data)||data.profile!==session.profile||workoutId&&data.workoutId!==workoutId)throw Error()
  const id=typeof data.workoutId==='string'&&/^[1-9]\d{0,18}$/.test(data.workoutId)?data.workoutId:''
  const confirmed=!!id&&data.confirmed===true
  await save(confirmed?'done':'pending',id)
@@ -110,4 +110,35 @@ export async function sendNative({env,session,vault,ref,workout,date,reply,check
  await vault.save({renew:true})
  if(confirmed)return reply('Programado en Garmin Connect. Sincroniza tu reloj.')
  return id?pending():reply('Sin confirmación. Revisa el calendario de Garmin Connect antes de repetir.',502)
+}
+
+export async function removeNative({env,session,vault,ref,date,reply}){
+ const db=env.DB
+ await ensureDeliveries(db)
+ const row=await db.prepare('SELECT status,workout FROM deliveries WHERE owner=? AND ref=?').bind(session.owner,ref).first()
+ const conflict=()=>reply('Revisa el calendario. Este envío cambió o no está confirmado.',409)
+ if(!row||!/^\d{1,19}$/.test(row.workout))return conflict()
+ // Only one tab can remove this occurrence. A crashed request must not lock it indefinitely.
+ const expired=/^removing:\d+$/.test(row.status)&&Number(row.status.slice(9))<Date.now()
+ if(row.status!=='done'&&!expired)return conflict()
+ const lock='removing:'+(Date.now()+150000)
+ const transition=(from,to)=>db.prepare('UPDATE deliveries SET status=? WHERE owner=? AND ref=? AND workout=? AND status=?')
+  .bind(to,session.owner,ref,row.workout,from).run()
+ if(!(await transition(row.status,lock)).meta.changes)return conflict()
+ const unknown=()=>reply('No se pudo confirmar que se quitó. Revisa el calendario de Garmin.',502)
+ let removed=false
+ try{
+  const {status,data}=await call(env,'unschedule',{profile:session.profile,token:session.token,workoutId:row.workout,date})
+  if(status===401)return reply('Vuelve a conectar Garmin.',401)
+  if(status!==200||!valid(data)||data.profile!==session.profile||data.workoutId!==row.workout)return unknown()
+  removed=data.removal==='removed'
+  Object.assign(vault.data.native.auth,{token:data.token,expires:expiry()})
+  await vault.save({renew:true})
+  if(data.removal==='blocked')return reply('No se encontró una única sesión para esa fecha. No se quitó nada.',409)
+  return removed?reply('Entreno quitado del calendario de Garmin. Se conservó la plantilla.'):unknown()
+ }catch{return unknown()}
+ finally{
+  // Reuse the stored template if the runner explicitly chooses to schedule it again.
+  await transition(lock,removed?'retry':'done')
+ }
 }
