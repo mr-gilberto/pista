@@ -1,6 +1,7 @@
 import {googleAccount,googleReady,legacyReady} from './google.mjs'
 import {garminWorkout,deliver} from './garmin.mjs'
 import {connections,credentials,grant} from './connections.mjs'
+import {publicKey} from './native.mjs'
 const enc=new TextEncoder()
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)))
@@ -88,6 +89,7 @@ export default {async fetch(req,env){
  const direct=path.startsWith('/api/garmin/')
  const provider=direct?'garmin':'intervals',cfg=routes[provider]
  try{
+ if(path==='/api/connector/key'&&req.method==='GET'&&secure)return reply(await publicKey(env))
  const google=await googleAccount(req,env,{path,headers,cookie,reply,redirect,random,digest:async x=>b64(await hash(x))})
  if(google.response)return google.response
  const vault=google.sid&&secure?await connections(env,google.owner):null
