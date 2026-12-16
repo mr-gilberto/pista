@@ -15,20 +15,20 @@ $('days').replaceChildren()
 dates.forEach((d,i)=>{let b=document.createElement('button');b.innerHTML=(i?fmt(d,{weekday:'short'}):'Hoy')+'<b>'+d.getDate()+'</b>';b.className=i===selected?'on':'';b.onclick=()=>{selected=i;calendar();refresh()};$('days').append(b)})
 $('date').textContent=fmt(dates[selected],{month:'long',year:'numeric'})
 }
-function options(){return tab===4?fav:presets[tab].map(([n,u,w,a])=>({n,u,w,r:'s',a,t:400,h:10,c:5,kind:'recovery',z:0}))}
+function options(){return tab===4?fav:extras[tab].concat(presets[tab].map(([n,u,w,a])=>({n,u,w,r:'s',a,t:400,h:10,c:5,kind:'recovery',z:0})))}
 function list(){
 $('tabs').replaceChildren();races.forEach((x,i)=>{let b=document.createElement('button');b.textContent=x;b.className=tab===i?'on':'';b.onclick=()=>{tab=i;list();if(options().length)load(options()[0]);else refresh()};$('tabs').append(b)})
 $('list').replaceChildren();$('list').scrollLeft=0
 if(!options().length)$('list').textContent='Pulsa ☆ en tu serie para guardarla aquí.'
-options().forEach(p=>{let b=document.createElement('button');b.className='pick';b.dataset.k=key(p);b.innerHTML='<span class=spark>'+'<i></i>'.repeat(Math.min(15,p.n*2-1))+'</span><span><b></b><small></small></span><span>›</span>';b.querySelector('b').textContent=name(p);b.querySelector('small').textContent=p.r==='x'||p.n===1?'Sin pausa':val(p.a,p.r)+(p.kind==='rest'?' de descanso':' de trote');if(p.pace)b.querySelector('small').textContent+=' · '+clock(p.pace)+'/km';b.onclick=()=>load(p);$('list').append(b)})}
+options().forEach(p=>{let b=document.createElement('button');b.className='pick';b.dataset.k=key(p);b.innerHTML='<span class=spark>'+'<i></i>'.repeat(Math.min(15,(p.n||p.blocks.length)*2-1))+'</span><span><b></b><small></small></span><span>›</span>';b.querySelector('b').textContent=name(p);b.querySelector('small').textContent=p.r==='x'||p.n===1?'Sin pausa':val(p.a,p.r)+(p.kind==='rest'?' de descanso':' de trote');if(p.pace)b.querySelector('small').textContent+=' · '+clock(p.pace)+'/km';if(p.blocks){b.querySelector('b').textContent=p.label||p.blocks.length+' bloques';b.querySelector('small').textContent=p.blocks.map(compact).join(' · ')}b.onclick=()=>load(p);$('list').append(b)})}
 let mode='free',connected=false
-function load(p){order=Array.isArray(p.order)?p.order.slice():[];$('last').checked=p.last===true;mode=p.pace?'speed':p.z?'heart':'free';$('pace').value=p.pace||300;$('margin').value=p.margin||10
+function loadOne(p){order=Array.isArray(p.order)?p.order.slice():[];$('last').checked=p.last===true;mode=p.pace?'speed':p.z?'heart':'free';$('pace').value=p.pace||300;$('margin').value=p.margin||10
 for(let k of ['n','u','w','r','a','t','h','c','kind','z'])$(k).value=((k==='w'&&p.u==='s')||(k==='a'&&p.r==='s'))?clock(p[k]):p[k];$('z').value=p.z||3;refresh()}
 function get(){let p={};for(let k of ['n','u','w','r','a','t','h','c','kind','z'])p[k]=['u','r','kind'].includes(k)?$(k).value:Number($(k).value)
-p.w=p.u==='l'?0:read($('w').value,p.u);p.a=['x','l'].includes(p.r)||p.n===1?0:read($('a').value,p.r);if(p.u!=='v')p.t=400
+p.w=p.u==='l'?0:read($('w').value,p.u);p.a=['x','l'].includes(p.r)?0:read($('a').value,p.r);if(p.u!=='v')p.t=400
 if(mode!=='heart')p.z=0
 if(mode==='speed'){p.pace=+$('pace').value;p.margin=+$('margin').value}
-if($('last').checked&&p.r!=='x'&&p.n>1)p.last=true
+if((blocks.length===1||active===blocks.length-1)&&$('last').checked&&p.r!=='x'&&p.n>1)p.last=true
 const ids=canonical(p)
 if(order.length&&validOrder(order,ids)&&order.join()!=ids.join())p.order=order.slice()
 else order=[]
@@ -62,12 +62,13 @@ for(let x of values){let btn=document.createElement('button');btn.type='button';
 $('star').textContent=fav.some(f=>key(f)===key(p))?'★':'☆';$('star').disabled=!ok
 document.querySelectorAll('.pick').forEach(b=>b.classList.toggle('on',b.dataset.k===key(p)))
 $('send').disabled=!ok||busy;$('send').textContent=(online?(connected?'Programar en Intervals.icu':'Vincular Intervals.icu'):'Descargar JSON')+' · '+fmt(dates[selected],{day:'numeric',month:'short'})
+paint()
 }
 $('editor').oninput=e=>{if(e.target.id==='rep')$('n').value=$('rep').value;if(e.target.id==='u')$('w').value=({m:400,v:1,s:'2:00',l:0})[$('u').value];if(e.target.id==='r')$('a').value=$('r').value==='s'?'1:00':200;refresh()}
 $('minus').onclick=()=>{$('n').stepDown();refresh()};$('plus').onclick=()=>{$('n').stepUp();refresh()}
 $('manual').onclick=()=>{load({n:1,u:'m',w:400,r:'s',a:60,t:400,h:0,c:0,kind:'recovery',z:0});$('n').focus()}
-$('star').onclick=()=>{let p=get();fav=fav.some(x=>key(x)===key(p))?fav.filter(x=>key(x)!==key(p)):[p,...fav];list();refresh();try{localStorage.pista=JSON.stringify(fav)}catch{$('msg').textContent='Favoritos disponibles solo en esta pestaña.'}}
-$('editor').onsubmit=async e=>{e.preventDefault();if(busy)return;if(online&&!connected){openLogin();return}let payload={date:iso(dates[selected]),series:get(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone}
+$('star').onclick=()=>{let p=snapshot();fav=fav.some(x=>key(x)===key(p))?fav.filter(x=>key(x)!==key(p)):[p,...fav];list();refresh();try{localStorage.pista=JSON.stringify(fav)}catch{$('msg').textContent='Favoritos disponibles solo en esta pestaña.'}}
+$('editor').onsubmit=async e=>{e.preventDefault();if(busy)return;if(online&&!connected){openLogin();return}let payload={date:iso(dates[selected]),series:snapshot(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone}
 if(!online){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(payload)],{type:'application/json'}));a.download='pista-'+payload.date+'.json';a.click();$('msg').textContent='Sesión descargada. Sin envío a Garmin.';return}
 busy=true;refresh();$('msg').textContent='Programando…'
 try{let res=await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(res.status===401)state(false);$('msg').textContent=payload.date+' · '+await res.text()}catch{$('msg').textContent='Conexión interrumpida. Revisa Intervals.icu antes de repetir.'}finally{busy=false;let note=$('msg').textContent;refresh();$('msg').textContent=note}}
@@ -97,6 +98,8 @@ for(let id of ['h','c','w','a','paceRead']){
 $('cancel').onclick=()=>$('timer').close()
 $('apply').onclick=()=>{
  let min=Math.round($('mins').scrollTop/48),v=min*60+Math.round($('secs').scrollTop/48)
+ if(editing==='gap'){blocks[gapIndex].gap=v;$('timer').close();refresh();return}
+ if(editing==='warm'||editing==='cool'){if(min>180)return;$('timer').close();edges(editing==='warm'?min:warm,editing==='cool'?min:cool);return}
  if(editing==='pace'&&(v<90||v>1200)){$('what').textContent='Elige entre 1:30 y 20:00 min/km';return}
  if(['w','a'].includes(editing)&&!v){$('what').textContent='Elige al menos un segundo';return}
  $(editing).value=editing==='pace'?v:['h','c'].includes(editing)?min:clock(v)
@@ -113,7 +116,7 @@ function openLogin(){
 }
 $('closeLogin').onclick=()=>$('auth').close()
 $('enter').onclick=()=>{
- try{if(!$('send').disabled)sessionStorage.setItem('draft',JSON.stringify({series:get(),date:iso(dates[selected]),tab}))}catch{}
+ try{if(!$('send').disabled)sessionStorage.setItem('draft',JSON.stringify({series:snapshot(),date:iso(dates[selected]),tab}))}catch{}
  location.assign('/api/login')
 }
 $('status').onclick=async()=>{
@@ -140,6 +143,11 @@ $('importer').onchange=async e=>{
 try{
  const data=JSON.parse(await e.target.files[0].text()),p=data.series
 
+ if(Array.isArray(p?.blocks)){
+  const i=dates.findIndex(d=>iso(d)===data.date)
+  if(i<0||p.blocks.length<2||p.blocks.length>12||![p.h,p.c].every(v=>Number.isInteger(v)&&v>=0&&v<=180)||!p.blocks.every(b=>['m','s','v','l'].includes(b.u)&&['s','l','x','m'].includes(b.r)&&['rest','recovery'].includes(b.kind)&&['w','n','a','gap','z','t'].every(k=>Number.isInteger(b[k])&&b[k]>=0)&&b.n>=1&&b.n<=40&&(!b.pace||Number.isInteger(b.pace))))throw Error()
+  selected=i;calendar();load(p);return
+ }
  if(!p||!['m','s','v','l'].includes(p.u)||!['m','s','l','x'].includes(p.r)||!['recovery','rest'].includes(p.kind)||!['w','a','n','z','t','h','c'].every(k=>Number.isInteger(p[k])))throw Error()
  const i=dates.findIndex(d=>iso(d)===data.date)
  if(i<0)throw Error()
@@ -284,5 +292,126 @@ graph.onpointerup=()=>{
 }
 graph.onpointercancel=()=>{moving=null;refresh()}
 
+
+const block=(n,w,a=120,u='m',gap=a)=>({n,u,w,r:'s',a,t:400,h:0,c:0,kind:'recovery',z:0,gap})
+const combo=(label,...blocks)=>({label,blocks,h:10,c:0})
+const desc=combo('Descendente · 2 por tramo',block(2,2000,150),block(2,1600),block(2,1200))
+const pyramid=combo('Pirámide de pista',...[400,800,1200,800,400].map(m=>block(1,m)))
+const cut=combo('Escalera descendente',...[1600,1200,800,400].map(m=>block(1,m,90)))
+const timed=combo('Pirámide por tiempo',...[1,2,3,2,1].map(m=>block(1,m*60,60,'s')))
+const extras=[
+ [desc,pyramid,timed,combo('Cortas + rápidas',block(5,400,75,'m',150),block(4,200,60))],
+ [desc,cut,pyramid,combo('Miles + cuatrocientos',block(4,1000,90,'m',180),block(4,400,60))],
+ [desc,combo('Umbral descendente',block(1,3000,180),block(2,2000,120),block(2,1000,90)),combo('Tempo fraccionado',block(3,600,120,'s'),block(4,30,60,'s'))],
+ [desc,combo('Bloques largos',block(2,4000,180),block(1,2000)),combo('Progresivo por tiempo',block(1,1200,180,'s'),block(1,900,120,'s'),block(1,600,90,'s'))]
+]
+let blocks=[],active=0,warm=10,cool=0
+const formatGap=g=>g?clock(g):'Sin pausa'
+const compact=b=>b.n+'×'+(b.u==='m'?b.w:val(b.w,b.u))
+function current(){
+ const b=get()
+ b.gap=blocks[active]?.gap??120
+ return b
+}
+function snapshot(){
+ const all=blocks.map((b,i)=>i===active?current():b)
+ if(all.length===1)return get()
+ return {blocks:all.map(b=>({...b,h:0,c:0})),h:warm,c:cool}
+}
+function load(p){
+
+ warm=p.h;cool=p.c;active=0
+ blocks=(p.blocks||[p]).map(b=>({...b,gap:b.gap??120}))
+ showBlock()
+}
+function showBlock(){
+ const b=blocks[active]
+ loadOne({...b,h:blocks.length===1?warm:0,c:blocks.length===1?cool:0})
+}
+function keep(){
+ if($('send').disabled)return false
+ blocks[active]=current()
+ if(blocks.length===1){warm=blocks[0].h;cool=blocks[0].c}
+ return true
+}
+function change(fn){
+ if(!keep())return
+ fn()
+
+ if(blocks.length>1)for(const b of blocks){
+  b.h=b.c=0;if(b!==blocks.at(-1))delete b.last
+  if(b.order){b.order=b.order.filter(id=>id!=='h'&&id!=='c');if(!validOrder(b.order,canonical(b)))delete b.order}
+ }
+ showBlock()
+}
+function paint(){
+ const multi=blocks.length>1
+ if(multi&&active<blocks.length-1)$('lastLabel').hidden=true
+ if(!multi){warm=+$('h').value;cool=+$('c').value}
+ const all=blocks.map((b,i)=>i===active?current():b)
+ $('warmUp').value=warm;$('loose').checked=cool>0;$('coolDown').hidden=!cool;$('coolDown').value=cool
+ $('edges').hidden=multi
+ $('railh').hidden=$('railc').hidden=multi
+ $('blockActions').hidden=!multi
+ $('addBlock').disabled=$('copyBlock').disabled=blocks.length>=12
+ $('prevBlock').disabled=active===0;$('nextBlock').disabled=active===blocks.length-1
+ $('blockNumber').textContent=multi?'Editando bloque '+(active+1)+' de '+blocks.length:'Bloque de series'
+ $('blockRows').replaceChildren()
+ let meters=0,seconds=0,lap=0,rests=0,pauses=0
+ all.forEach((b,i)=>{
+  if(b.u==='m'||b.u==='v')meters+=b.n*b.w*(b.u==='v'?b.t:1)
+  else if(b.u==='s')seconds+=b.n*b.w
+  else lap+=b.n
+  const count=b.r==='x'?0:b.n-1+(b.last?1:0)
+  if(b.r==='s')rests+=count*b.a
+  else if(count)pauses+=count
+  if(i<all.length-1)rests+=b.gap
+  const row=document.createElement('div');row.className='planrow'+(i===active?' chosen':'')
+  const btn=document.createElement('button');btn.type='button'
+  const title=document.createElement('b');title.textContent=name(b)
+  const info=document.createElement('small');info.textContent=(count?count+' × '+val(b.a,b.r)+(b.kind==='rest'?' descanso':' trote'):'Sin pausa interna')+(b.pace?' · '+clock(b.pace)+'/km':b.z?' · Z'+b.z:'')
+  btn.append(title,info);btn.onclick=()=>{if(keep()){active=i;showBlock()}}
+  row.append(btn)
+  if(i<all.length-1){
+   const gap=document.createElement('button');gap.className='gapBtn';gap.type='button';gap.textContent='Después ↓ '+formatGap(b.gap)
+   gap.onclick=()=>{gapIndex=i;timerGap(b.gap)}
+   row.append(gap)
+  }
+  $('blockRows').append(row)
+ })
+ $('blockRows').hidden=!multi
+ const volume=[meters?(meters/1000).toLocaleString('es-MX')+' km':'',seconds?clock(seconds)+' min':'',lap?lap+' LAP':''].filter(Boolean).join(' + ')
+ $('whole').textContent=multi?volume+' de esfuerzo'+(rests?' · '+clock(rests)+' de pausas por tiempo':'')+(pauses?' · '+pauses+' pausas adicionales':''):''
+ $('whole').hidden=!multi
+ if(multi)$('summary').textContent=fmt(dates[selected],{weekday:'long',day:'numeric',month:'short'})+' · '+blocks.length+' bloques · '+volume+' de esfuerzo'+(cool?' · Aflojar '+cool+' min':'')
+ $('star').textContent=fav.some(f=>key(f)===key(snapshot()))?'★':'☆'
+ $('longOption').hidden=!(multi&&active===2&&all[0].w===2000&&all[1].w===1600&&all[2].u==='m'&&[1200,12000].includes(all[2].w))
+ $('longOption').textContent=all[active].w===1200?'Cambiar a 2 × 12 000 m':'Volver a 2 × 1200 m'
+}
+$('longOption').onclick=()=>{$('w').value=+$('w').value===1200?12000:1200;$('n').value=2;refresh()}
+$('addBlock').onclick=()=>change(()=>{blocks.push(block(2,400,60));active=blocks.length-1})
+$('copyBlock').onclick=()=>change(()=>{blocks.splice(active+1,0,{...blocks[active]});active++})
+$('removeBlock').onclick=()=>change(()=>{blocks.splice(active,1);active=Math.min(active,blocks.length-1)})
+for(const [id,dir] of [['prevBlock',-1],['nextBlock',1]])$(id).onclick=()=>change(()=>{const b=blocks.splice(active,1)[0];active+=dir;blocks.splice(active,0,b)})
+function edges(h,c){
+ warm=h;cool=c
+ if(blocks.length===1){$('h').value=h;$('c').value=c}
+ refresh()
+}
+$('loose').onchange=()=>edges(warm,$('loose').checked?5:0)
+let gapIndex=0
+function timerGap(v,type='gap'){
+ timer(type==='gap'?'a':'h');editing=type
+ $('what').textContent=type==='gap'?'Pausa entre bloques':type==='warm'?'Calentar · minutos':'Aflojar · minutos'
+ $('mins').scrollTop=Math.floor(v/60)*48;$('secs').scrollTop=v%60*48
+ for(const id of ['secs','colon','secLabel'])$(id).hidden=type!=='gap'
+ $('quick').replaceChildren()
+ for(const x of type==='gap'?[0,90,120,150,180]:[0,5,10,15,20]){
+  const b=document.createElement('button');b.textContent=type==='gap'?clock(x):x+' min'
+  b.onclick=()=>{$('mins').scrollTop=(type==='gap'?Math.floor(x/60):x)*48;$('secs').scrollTop=type==='gap'?x%60*48:0};$('quick').append(b)
+ }
+}
+$('warmUp').onclick=()=>timerGap(warm*60,'warm')
+$('coolDown').onclick=()=>timerGap(cool*60,'cool')
 
 calendar();list();load(options()[0]);start()

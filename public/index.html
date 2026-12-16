@@ -19,12 +19,17 @@
 #resetOrder{font-size:13px;padding:9px}.bar{overflow:hidden;padding:3px;touch-action:pan-y;cursor:ew-resize;user-select:none}.bar i{pointer-events:none}
 #lastLabel{display:flex;align-items:center;gap:9px;margin:12px 0}#last{width:21px;height:21px;accent-color:#195444;margin:0}
 #arrange summary{padding:10px 0}#arrange{margin:5px 0}#dragHint{font-size:12px;display:block;margin-bottom:7px}
+
+.bookends{margin-bottom:13px;flex-wrap:nowrap}.bookends input:not([type=checkbox]){width:82px}.toggle{display:flex;gap:6px;align-items:center;font-weight:bold}.toggle input{width:21px;height:21px;accent-color:#225241}.planrow{display:flex;background:#f5f6f3;border:1px solid transparent;border-radius:13px;margin:5px 0;align-items:center;padding-right:5px}.planrow button{background:none;text-align:left;border:0;flex:1;padding:10px}.planrow small{display:block;margin-top:4px;font-size:12px}.planrow.chosen{background:#f0f8dd;border-color:#87a754}.planrow .gapBtn{flex:none;background:white;color:#274e41;font-size:12px;border:1px solid #d8e0d5;padding:12px 7px}.tools{margin:10px 0 25px;justify-content:flex-start;gap:4px}.tools button,#longOption{padding:11px 8px;font-size:13px;font-weight:600}.tools button:disabled{opacity:.35}#addBlock{background:#17352c;color:white}#whole{font-size:13px;font-weight:bold;padding:8px 0;color:#234738}#blockNumber{display:block;margin-bottom:7px}#longOption{margin-bottom:12px;color:#924322}.pick b{font-size:17px}.pick small{line-height:1.5}.pick{min-width:0}.pick .spark{flex-shrink:0}
+@media(max-width:760px){.pick{min-width:218px}.pick b{font-size:15px}#list{scrollbar-width:thin}.tools button{font-size:12px;padding:12px 7px}section p{margin:6px 0}#quick button{padding:10px 6px}}
 </style>
 <main><header><strong><i>///</i> PISTA</strong><button id=status>Conectar</button></header>
 <div class=row><h1>Series de carrera</h1><b id=date></b></div><div class=days id=days></div>
 <div class=layout><section><h2>Elige tu objetivo</h2><nav id=tabs></nav><div id=list></div><button id=manual>＋ Personalizar desde cero</button><p><label style="cursor:pointer;text-decoration:underline">Abrir sesión de Pista<input id=importer hidden type=file accept=".json"></label></p></section>
-<article><div class=hero><div class=row><h1 id=title></h1><button id=star aria-label="Marcar como favorita">☆</button></div><div class=bar id=bars></div><small id=volume></small><div id=splits></div></div>
-<div id=segments><small id=dragHint>Arrastra las barras para ordenar · Desliza ↔ para ajustar</small><div id=rails></div>
+<article><div class="row bookends"><label>Calentar (min)<input id=warmUp class=time readonly></label><label class=toggle><input type=checkbox id=loose> Aflojar</label><label><input aria-label="Minutos para aflojar" id=coolDown class=time readonly></label></div>
+<div id=blockRows></div><div id=whole></div><div class="row tools"><button id=addBlock>＋ Bloque</button><button id=copyBlock>Duplicar</button><div id=blockActions><button id=prevBlock aria-label="Subir bloque">↑</button><button id=nextBlock aria-label="Bajar bloque">↓</button><button id=removeBlock>Quitar</button></div></div>
+<div class=hero><small id=blockNumber></small><div class=row><h1 id=title></h1><button id=star aria-label="Marcar como favorita">☆</button></div><div class=bar id=bars></div><small id=volume></small><div id=splits></div></div>
+<button id=longOption hidden></button><div id=segments><small id=dragHint>Arrastra las barras para ordenar · Desliza ↔ para ajustar</small><div id=rails></div>
 <details id=arrange><summary id=arrTitle>Ordenar segmentos</summary><div id=sequence></div>
 <div class=row><small>Arrastra ⠿ o usa ↑ ↓</small><button id=resetOrder>Restablecer orden</button></div></details>
 <label id=lastLabel><input type=checkbox id=last>Incluir pausa tras la última serie</label></div><form id=editor><div id=goal><small>Objetivo de las series</small><div id=modes class=row><button type=button id=free>Libre</button><button type=button id=speed>Ritmo</button><button type=button id=heart>Pulso</button></div>
@@ -38,7 +43,7 @@
 <label id=rest><span id=rl></span><input id=a required></label>
 <label id=styleLabel>Durante la pausa<select id=kind><option value=recovery>Trote suave</option><option value=rest>Descanso</option></select></label>
 </div>
-<div class=row id=quickset></div><details><summary id=extras></summary><div class=fields><label>Calentar (min)<input id=h type=number min=0 max=180 required></label><label>Enfriar (min)<input id=c type=number min=0 max=180 required></label></div></details>
+<div class=row id=quickset></div><details id=edges><summary id=extras></summary><div class=fields><label>Calentar (min)<input id=h type=number min=0 max=180 required></label><label>Enfriar (min)<input id=c type=number min=0 max=180 required></label></div></details>
 <div class=row id=summary></div><button class=cta id=send></button><div role=status id=msg></div><button type=button hidden id=export>Descargar JSON</button></form></article></div></main>
 <dialog id=timer><h2 id=what></h2><div class=row><small>Minutos</small><small id=secLabel>Segundos</small></div><div id=wheels><div id=mins class=wheel></div><b id=colon>:</b><div id=secs class=wheel></div></div><div id=quick class=row></div><div class=row><button id=cancel>Cancelar</button><button class=on id=apply>Aplicar</button></div></dialog>
 <dialog id=auth><h2>Conectar con Intervals.icu</h2><p id=info>Autoriza el acceso a tu calendario. Para recibir las sesiones en Garmin, vincula Garmin Connect en Intervals.icu y activa «Upload planned workouts».</p><div class=row><button id=closeLogin>Volver</button><button class=on id=enter>Continuar</button></div></dialog>

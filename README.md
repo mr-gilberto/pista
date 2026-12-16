@@ -33,3 +33,9 @@ Arrastra las barras horizontalmente para reordenar. En Ordenar segmentos, usa lo
 La prueba de 5 × 800 m en Z4 con 200 m de recuperación compara el bloque central con CreateRun800RepeatWorkout del SDK oficial. No cubre los objetivos de pulso de las pausas ni el calentamiento y enfriamiento por distancia del ejemplo. Se prueba el texto que recibe Intervals.icu, no la conversión de ese servicio a FIT ni la recepción física en un reloj.
 
 https://github.com/garmin/fit-java-sdk/blob/main/src/main/java/com/garmin/fit/examples/EncodeWorkout.java
+
+## Sesiones por bloques
+
+Selecciona una fila para cambiar solo ese bloque. El botón Después controla la transición y permite 0:00. Las pausas internas se calculan entre repeticiones. Aflojar agrega un único tramo al final. El gráfico y los gestos de los segmentos corresponden al bloque seleccionado. Se admiten hasta 12 bloques en el editor. La conversión a pasos y los límites del dispositivo pueden afectar a sesiones extensas.
+
+Las plantillas son ejemplos adaptables. Las referencias de formatos incluyen https://www.halhigdon.com/training-programs/10k-training/advanced-10k/ y https://workouts.tredict.com/en/running/pyramid/ . La descendente inicial termina con dos repeticiones de 1.200 m.

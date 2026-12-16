@@ -63,3 +63,13 @@ test('El orden manual llega al calendario y rechaza pasos duplicados',()=>{
  p.order[2]='w0'
  assert.throws(make)
 })
+test('Tres bloques independientes, con y sin afloje',()=>{
+ const blocks=[2000,1600,1200].map((w,i)=>({...series,n:2,w,a:i?120:150,gap:i?120:150,h:0,c:0,z:0,pace:undefined}))
+ const run=c=>event({...body,series:{blocks,h:0,c}},now).description.split('\n')
+ assert.deepEqual(run(0),['- Run 2000mtr','- Recovery 150s','- Run 2000mtr','- Recovery 150s','- Run 1600mtr','- Recovery 120s','- Run 1600mtr','- Recovery 120s','- Run 1200mtr','- Recovery 120s','- Run 1200mtr'])
+ assert.equal(run(8).at(-1),'- Cooldown 8m')
+ blocks[1].gap=0
+ assert.equal(run(0).length,10)
+ blocks[2].w=12000
+ assert.equal(run(0).at(-1),'- Run 12000mtr')
+})

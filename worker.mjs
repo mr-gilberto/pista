@@ -7,6 +7,20 @@ function requireValue(v){if(!v)throw Error('invalid')}
 export function event({date,series:p,tz='America/Mexico_City'},now=new Date()){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:tz}).format(now)
  requireValue(/^\d{4}-\d\d-\d\d$/.test(date)&&new Date(date).toISOString().slice(0,10)===date&&date>=today&&Date.parse(date)-Date.parse(today)<7*86400000)
+ if(Array.isArray(p.blocks)){
+  requireValue(p.blocks.length>=2&&p.blocks.length<=12&&[p.h,p.c].every(v=>Number.isInteger(v)&&v>=0&&v<=180))
+  const lines=[]
+  if(p.h)lines.push('- Warmup '+p.h+'m')
+  const names=p.blocks.map((b,i)=>{
+   requireValue(!b.blocks&&Number.isInteger(b.gap)&&b.gap>=0&&b.gap<=59999)
+   const part=event({date,series:{...b,h:0,c:0},tz},now)
+   lines.push(part.description)
+   if(i<p.blocks.length-1&&b.gap)lines.push('- Recovery '+b.gap+'s')
+   return part.name.replaceAll(' ','')
+  })
+  if(p.c)lines.push('- Cooldown '+p.c+'m')
+  return {category:'WORKOUT',type:'Run',start_date_local:date+'T00:00:00',name:names.join(' + ').slice(0,100),description:lines.join('\n')}
+ }
  const {n,u,w,t,h,c,r,a,kind,z,pace,margin}=p
  const between=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max
  requireValue(between(n,1,40)&&between(h,0,180)&&between(c,0,180)&&between(t,1,10000)&&between(z,0,5))
