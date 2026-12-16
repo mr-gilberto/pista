@@ -75,13 +75,28 @@ export async function pair({req,env,owner,sid,vault,reply,stale,seal,unseal,dige
  return reply('ok')
 }
 
-export async function sendNative({env,session,vault,ref,workout,date,reply}){
+export async function sendNative({env,session,vault,ref,workout,date,reply,checkOnly=false}){
  // Wake a sleeping instance before reserving a delivery that might otherwise stay pending.
- if(!await healthy(env))return reply('No se inició el envío. Vuelve a intentarlo en un momento.',503)
- const reservation=await reserve({db:env.DB,owner:session.owner,ref,reply})
+ if(!checkOnly&&!await healthy(env))return reply('No se inició el envío. Vuelve a intentarlo en un momento.',503)
+ const reservation=await reserve({db:env.DB,owner:session.owner,ref,reply,canVerify:true,checkOnly})
  if(reservation instanceof Response)return reservation
- const {save}=reservation
- const {status,data}=await call(env,'send',{profile:session.profile,token:session.token,workout,date})
+ const {save,verify,workoutId}=reservation
+ const account={profile:session.profile,token:session.token,date}
+ const pending=()=>reply('Garmin aún no confirma la fecha. Puedes comprobarla sin repetir el envío.',202)
+ if(checkOnly||verify){
+  // Use the id from the original upload. A failed read must never unlock another write.
+  if(!workoutId)return reply(null,204)
+  let result
+  try{result=await call(env,'verify',{...account,workoutId})}catch{return pending()}
+  const {status,data}=result
+  if(status===401)return reply('Vuelve a conectar Garmin.',401)
+  if(status!==200||!valid(data)||data.profile!==session.profile||data.workoutId!==workoutId)return pending()
+  if(data.confirmed===true)await save('done',workoutId)
+  Object.assign(vault.data.native.auth,{token:data.token,expires:expiry()})
+  await vault.save({renew:true})
+  return data.confirmed===true?reply('Confirmado en el calendario de Garmin Connect. Sincroniza tu reloj.'):pending()
+ }
+ const {status,data}=await call(env,'send',{...account,workout})
  if([401,429,503].includes(status)){
   // These responses are issued only before the connector attempts an upload.
   await save('retry')
@@ -93,6 +108,6 @@ export async function sendNative({env,session,vault,ref,workout,date,reply}){
  await save(confirmed?'done':'pending',id)
  Object.assign(vault.data.native.auth,{token:data.token,expires:expiry()})
  await vault.save({renew:true})
- return confirmed?reply('Programado en Garmin Connect. Sincroniza tu reloj.'):
-  reply('Sin confirmación. Revisa el calendario de Garmin Connect antes de repetir.',502)
+ if(confirmed)return reply('Programado en Garmin Connect. Sincroniza tu reloj.')
+ return id?pending():reply('Sin confirmación. Revisa el calendario de Garmin Connect antes de repetir.',502)
 }

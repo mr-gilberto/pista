@@ -5,6 +5,7 @@ const $=id=>document.getElementById(id), races=['5K','10K','21K','Maratón','★
 [[4,'m',2000,120],[3,'m',3000,180],[5,'s',480,120],[6,'v',4,90],[3,'s',720,180]],
 [[3,'m',5000,240],[4,'m',3000,180],[3,'s',1200,240],[5,'v',5,120],[2,'m',8000,300]]]
 let fav=[],tab=0,selected=0,busy=false,online=false
+let pendingDelivery='',verifying=false
 const clock=x=>Math.floor(x/60)+':'+String(x%60).padStart(2,'0'), read=(x,u)=>u==='s'?(/^\d{1,3}:[0-5]\d$/.test(x)?60*Number(x.split(':')[0])+Number(x.slice(-2)):NaN):Number(x)
 const val=(x,u)=>u==='s'?clock(x):u==='l'?'LAP':u==='v'?x+(x===1?' vuelta':' vueltas'):x+' m'
 const name=p=>p.n+' × '+val(p.w,p.u), key=p=>JSON.stringify(p)
@@ -115,7 +116,9 @@ document.querySelectorAll('.pick').forEach(b=>{
  b.classList.toggle('on',current);b.setAttribute('aria-pressed',String(current))
 })
 $('send').disabled=!ok||busy
-$('send').textContent=busy?'Programando…':connected?(provider!=='intervals'?'Programar en Garmin':'Programar en Intervals.icu')+' · '+fmt(dates[selected],{day:'numeric',month:'short'}):googleUser?'Conectar reloj':config.includes('google')?'Iniciar sesión':online?'Conectar reloj':'Mi cuenta'
+const pending=provider==='native'&&pendingDelivery===key([sessionId,iso(dates[selected]),signature])
+const action=pending?'Comprobar en Garmin':provider==='intervals'?'Programar en Intervals.icu':'Programar en Garmin'
+$('send').textContent=busy?(verifying?'Comprobando…':'Programando…'):connected?action+' · '+fmt(dates[selected],{day:'numeric',month:'short'}):googleUser?'Conectar reloj':config.includes('google')?'Iniciar sesión':online?'Conectar reloj':'Mi cuenta'
 $('undo').disabled=busy||!checkpoints.length
 paint()
 remember()
@@ -125,31 +128,45 @@ $('minus').onclick=()=>{$('n').stepDown();refresh()};$('plus').onclick=()=>{$('n
 $('manual').onclick=()=>openBuilder(-2)
 $('star').onclick=()=>{if(!sessionId&&!sitePreview){openLogin();$('linkMessage').textContent='Inicia sesión para guardar tus favoritos.';return}let p=snapshot();if(sessionId&&!config.includes('db')){$('msg').textContent='Los favoritos no están disponibles por ahora.';return}if(sessionId)return syncFavorites(fav.some(x=>key(x)===key(p))?'remove':'add',p);fav=fav.some(x=>key(x)===key(p))?fav.filter(x=>key(x)!==key(p)):[p,...fav];list();refresh();try{localStorage.pista=JSON.stringify(fav)}catch{$('msg').textContent='Favoritos disponibles solo en esta pestaña.'}}
 $('editor').onkeydown=e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&!e.target.readOnly)e.preventDefault()}
-$('editor').onsubmit=async e=>{e.preventDefault();if(busy||$('send').disabled)return;if(!connected||serverError||checking||accountChange){openLogin();return}const sid=sessionId;let payload={provider,date:iso(dates[selected]),series:snapshot(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone}
-busy=true;refresh();$('msg').textContent='Programando…'
-let note=''
-try{
- const res=await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sid},body:JSON.stringify(payload)})
- const text=await res.text()
- if(sid!==sessionId)return
- if(res.status===401&&googleUser&&!res.headers.get('X-Pista-Stale')){
-  await checkSession()
-  if(!googleUser)clearPersonal()
-  openLogin();$('linkMessage').textContent=text;notifyTabs()
-  return
- }
- if(res.status===401||res.headers.get('X-Pista-Stale')){
-  clearPersonal();state(false);openLogin()
-  $('linkMessage').textContent=text
-  return
- }
- note=payload.date+' · '+text
-}catch{note='Conexión interrumpida. Revisa el calendario de destino antes de repetir.'}
-finally{
- busy=false;refresh()
- if(sid===sessionId){
-  $('receipt').textContent=note
-  if(note){
+$('editor').onsubmit=async e=>{
+ e.preventDefault()
+ if(busy||$('send').disabled)return
+ if(!connected||serverError||checking||accountChange){openLogin();return}
+ return submitWorkout()
+}
+async function submitWorkout(restore=false){
+ const sid=sessionId
+ const payload={provider,date:iso(dates[selected]),series:snapshot(),tz:Intl.DateTimeFormat().resolvedOptions().timeZone}
+ const delivery=key([sid,payload.date,templateKey(payload.series)])
+ const checkOnly=restore||provider==='native'&&pendingDelivery===delivery
+ busy=true;verifying=checkOnly;refresh()
+ $('msg').textContent=checkOnly?'Comprobando…':'Programando…'
+ let note=''
+ try{
+  const res=await fetch(checkOnly?'/api/native/check':'/api/send',{method:'POST',headers:{'Content-Type':'application/json','X-Pista-Session':sid},body:JSON.stringify(payload)})
+  const text=await res.text()
+  if(sid!==sessionId)return
+  if(res.status===401&&googleUser&&!res.headers.get('X-Pista-Stale')){
+   await checkSession()
+   if(!googleUser)clearPersonal()
+   openLogin();$('linkMessage').textContent=text;notifyTabs()
+   return
+  }
+  if(res.status===401||res.headers.get('X-Pista-Stale')){
+   clearPersonal();state(false);openLogin()
+   $('linkMessage').textContent=text
+   return
+  }
+  if(restore&&(!res.ok||res.status===204))return
+  if(provider==='native'&&res.status===202)pendingDelivery=delivery
+  else if(pendingDelivery===delivery&&res.ok)pendingDelivery=''
+  note=payload.date+' · '+(text||'Revisa tu calendario de Garmin Connect.')
+ }catch{
+  if(!restore)note=checkOnly?'No se pudo comprobar. No se repitió el envío.':'Conexión interrumpida. Revisa el calendario de destino antes de repetir.'
+ }finally{
+  busy=verifying=false;refresh()
+  if(sid===sessionId&&note&&(!restore||delivery===key([sid,iso(dates[selected]),templateKey(snapshot())]))){
+   $('receipt').textContent=note
    const link=document.createElement('a')
    link.href=calendarUrl(payload.provider,payload.date)
    link.target='_blank';link.rel='noopener noreferrer'
@@ -157,7 +174,6 @@ finally{
    $('receipt').append(document.createElement('br'),link)
   }
  }
-}
 }
 for(let m of ['free','speed','heart'])$(m).onclick=()=>{mode=m;refresh()}
 for(let [id,delta] of [['faster',-5],['slower',5]])$(id).onclick=()=>{$('pace').value=+$('pace').value+delta;refresh()}
@@ -222,6 +238,7 @@ function state(ok){
  if(ok&&config.includes('db'))syncFavorites('list')
 }
 function clearPersonal(){
+ pendingDelivery=''
  closeKeys()
  sessionId='';provider='';connected=false;fav=[]
  for(const id of ['timer','builder'])if($(id).open)$(id).close()
@@ -658,6 +675,8 @@ async function start(){
   let guest=false
   try{guest=sessionStorage.getItem('pista-guest')==='1'}catch{}
   if(config.includes('google')&&!sessionId&&!guest&&!accountPage){openLogin();return}
+  // Check a previous delivery of this exact workout without authorizing a new send.
+  if(provider==='native'&&!accountPage&&!busy&&!$('send').disabled)await submitWorkout(true)
   return
  }
  history.replaceState({},'','/')

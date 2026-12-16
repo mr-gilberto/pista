@@ -290,14 +290,16 @@ export default {async fetch(req,env){
   headers.set('Content-Type','application/json')
   return reply(JSON.stringify(rows.results.map(row=>JSON.parse(row.payload))))
  }
- if(path!=='/api/send')return reply('Ruta desconocida',404)
+ const checkOnly=path==='/api/native/check'
+ if(checkOnly&&current!=='native')return reply('Cambió el destino. Recarga Pista.',409)
+ if(path!=='/api/send'&&!checkOnly)return reply('Ruta desconocida',404)
  let workout,data
  try{const text=await req.text();requireValue(text.length<16384);data=JSON.parse(text);workout=event(data)}catch{return reply('Revisa la fecha y los valores del entrenamiento.',400)}
  if(data.provider&&data.provider!==current)return reply('Cambió el destino. Recarga Pista.',409)
  if(current==='garmin'||current==='native'){
   const payload=garminWorkout(data.series,workout.name)
   const delivery={workout:payload,date:data.date,ref:b64(await hash(JSON.stringify([data.date,payload]))),reply}
-  const result=current==='native'?await sendNative({...delivery,env,session,vault}):
+  const result=current==='native'?await sendNative({...delivery,env,session,vault,checkOnly}):
    await deliver({...delivery,db:env.DB,owner:session.owner,token:session.token})
   if(result.status===401)return await reconnect('Vuelve a conectar Garmin y revisa el calendario.')
   return result

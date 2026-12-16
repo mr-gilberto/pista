@@ -441,3 +441,25 @@ test('Garmin personal uses MFA without developer keys, clears inputs and preserv
  assert.match(get('send').textContent,/Programar en Garmin/)
  assert.equal(JSON.stringify(read('snapshot()')),draft)
 })
+
+test('pending Garmin sessions recheck on load and on tap without re-sending',async()=>{
+ const location={protocol:'https:',origin:'https://pista.example',hostname:'pista.example',hash:'',pathname:'/'}
+ const requests=[]
+ const fetch=async(path,opts)=>{
+  if(path==='/api/favorites')return Response.json([])
+  if(path==='/api/status')return new Response('ok',{headers:{'X-Pista-Config':'google,db,session','X-Pista-Identity':'google',
+   'X-Pista-Session':'current','X-Pista-Provider':'native','X-Pista-Providers':'native','X-Pista-Linked':'native'}})
+  requests.push({path,payload:JSON.parse(opts.body)})
+  return requests.length===1?new Response('Pendiente',{status:202}):new Response('Confirmado en el calendario')
+ }
+ const {get}=editor({fetch,location})
+ await new Promise(r=>setImmediate(r))
+ assert.match(get('send').textContent,/Comprobar en Garmin/)
+ get('days').children[1].onclick()
+ assert.match(get('send').textContent,/Programar en Garmin/)
+ get('days').children[0].onclick()
+ await get('editor').onsubmit({preventDefault(){}})
+ assert.deepEqual(requests.map(r=>r.path),['/api/native/check','/api/native/check'])
+ assert.deepEqual(requests[0].payload,requests[1].payload)
+ assert.match(get('receipt').textContent,/Confirmado en el calendario/)
+})

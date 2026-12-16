@@ -333,9 +333,18 @@ test('signed native login and MFA are tied to one Google session, encrypted and 
  assert.equal(count,2)
 })
 test('native delivery verifies scheduling, saves rotated tokens and prevents duplicate uploads',async t=>{
- let writes=0
- const {request,login}=nativeServer(t,msg=>{
+ let writes=0,reads=0
+ const {db,request,login}=nativeServer(t,msg=>{
   if(msg.action==='login')return Response.json(nativeResult)
+  if(msg.action==='verify'){
+   assert.equal(msg.workoutId,'1245')
+   assert.equal(msg.workout,undefined)
+   assert.equal(msg.date,nativeRun.date)
+   assert.equal(msg.profile,'123')
+   reads++
+   if(reads===1)return Response.json({},{status:503})
+   return Response.json({...nativeResult,confirmed:true,workoutId:reads===2?'9999':'1245'})
+  }
   assert.equal(msg.action,'send')
   assert.equal(msg.date,nativeRun.date)
   assert.equal(msg.profile,'123')
@@ -348,11 +357,35 @@ test('native delivery verifies scheduling, saves rotated tokens and prevents dup
  assert.equal((await request('native',nativeInput)).status,200)
  await request('status')
  const send=(w=800)=>request('send',{...nativeRun,series:{...nativeRun.series,w}})
+ const check=()=>request('native/check',{...nativeRun,series:{...nativeRun.series,w:600},workoutId:'forged'})
+ assert.equal((await check()).status,204)
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM deliveries').get().n,0)
  assert.match(await (await send()).text(),/Programado en Garmin Connect/)
  assert.match(await (await send()).text(),/No se duplicó/)
- assert.equal((await send(600)).status,502)
- assert.equal((await send(600)).status,409)
+ assert.equal((await send(600)).status,202)
+ assert.equal((await check()).status,202)
+ assert.equal((await send(600)).status,202)
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM deliveries WHERE status='pending'").get().n,1)
+ assert.match(await (await check()).text(),/Confirmado en el calendario/)
+ assert.match(await (await send(600)).text(),/No se duplicó/)
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM deliveries WHERE status='done'").get().n,2)
  assert.equal(writes,2)
+ assert.equal(reads,3)
+})
+test('read-only checks never reserve or retry writes even after a failed delivery',async t=>{
+ let sends=0
+ const {db,request,login}=nativeServer(t,msg=>{
+  if(msg.action==='login')return Response.json(nativeResult)
+  sends++
+  return Response.json({},{status:503})
+ })
+ await login(true);await request('status')
+ assert.equal((await request('native/check',nativeRun)).status,409)
+ await request('native',nativeInput);await request('status')
+ assert.equal((await request('send',nativeRun)).status,503)
+ assert.equal((await request('native/check',nativeRun)).status,204)
+ assert.equal(db.prepare('SELECT status FROM deliveries').get().status,'retry')
+ assert.equal(sends,1)
 })
 test('native login limits attempts per runner and keeps provider errors private',async t=>{
  let calls=0
