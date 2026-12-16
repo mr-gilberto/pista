@@ -25,15 +25,16 @@ test('Vueltas, LAP, zonas y límites',()=>{
 })
 test('Autorización simulada, cuenta propia, reintento y desconexión',async t=>{
  const base='https://pista.example',env={INTERVALS_CLIENT_ID:'id',INTERVALS_CLIENT_SECRET:'secret',SESSION_SECRET:'x'.repeat(32)}
+ let sessionId=''
  const session={}
  const call=async(path,post,origin=base)=>{
- const headers={Cookie:Object.entries(session).map(([k,v])=>k+'='+v).join('; '),Origin:origin,'Content-Type':'application/json'}
+ const headers={'X-Pista-Session':sessionId,Cookie:Object.entries(session).map(([k,v])=>k+'='+v).join('; '),Origin:origin,'Content-Type':'application/json'}
  const response=await worker.fetch(new Request(base+'/api/'+path,{headers,method:post?'POST':'GET',body:post?JSON.stringify(post):undefined}),env)
  for(const c of response.headers.getSetCookie()){const [k,v]=c.split(';')[0].split('=');session[k]=v}
  return response}
  const events=[]
  t.mock.method(globalThis,'fetch',async(url,opts)=>{
- if(url.endsWith('/token'))return Response.json({scope:'CALENDAR:WRITE',access_token:'private-token'})
+ if(url.endsWith('/token'))return Response.json({athlete:{id:'123'},scope:'CALENDAR:WRITE',access_token:'private-token'})
  assert.match(url,/athlete\/0\/events\/bulk/);assert.equal(opts.headers.Authorization,'Bearer private-token')
  events.push(JSON.parse(opts.body)[0]);return Response.json([{id:123}])
  })
@@ -43,7 +44,7 @@ test('Autorización simulada, cuenta propia, reintento y desconexión',async t=>
  assert.equal((await call('callback?code=1&state=bad')).headers.get('Location'),'/?auth=error')
  const state=new URL((await call('login')).headers.get('Location')).searchParams.get('state')
  await call('callback?code=abc&state='+state)
- assert.equal(await (await call('status')).text(),'ok')
+ const status=await call('status');sessionId=status.headers.get('X-Pista-Session');assert.equal(await status.text(),'ok')
  assert.ok(!session['__Host-pista'].includes('private-token'))
  const current={...body,date:new Date().toISOString().slice(0,10),tz:'UTC'}
  for(let i=0;i<2;i++)assert.equal((await call('send',current)).status,200)
@@ -72,4 +73,32 @@ test('Tres bloques independientes, con y sin afloje',()=>{
  assert.equal(run(0).length,10)
  blocks[2].w=12000
  assert.equal(run(0).at(-1),'- Run 12000mtr')
+})
+test('Aislamiento de favoritos y bloqueo de envíos desde pestañas con otra sesión',async t=>{
+ const {DatabaseSync}=await import('node:sqlite')
+ const db=new DatabaseSync(':memory:')
+ const DB={prepare(sql){
+  const stmt=db.prepare(sql)
+  let args=[]
+  return {bind(...a){args=a;return this},run(){return {meta:stmt.run(...args)}},all(){return {results:stmt.all(...args)}},first(){return stmt.get(...args)}}
+ }}
+ const env={DB,SESSION_SECRET:'x'.repeat(32),INTERVALS_CLIENT_ID:'test',INTERVALS_CLIENT_SECRET:'test'}
+ const base='https://test.example'
+ const req=(path,cookie='',sid='',data)=>worker.fetch(new Request(base+'/api/'+path,{headers:{Cookie:cookie,Origin:base,'X-Pista-Session':sid,'Content-Type':'application/json'},method:data?'POST':'GET',body:data?JSON.stringify(data):undefined}),env)
+ t.mock.method(globalThis,'fetch',async(url,opts)=>Response.json({athlete:{id:opts.body.get('code')},access_token:'mock',scope:'CALENDAR:WRITE'}))
+ async function account(id){
+  const l=await req('login'),state=new URL(l.headers.get('location')).searchParams.get('state')
+  const auth=await req('callback?code='+id+'&state='+state,l.headers.getSetCookie()[0].split(';')[0])
+  const cookie=auth.headers.getSetCookie().at(-1).split(';')[0]
+  return [cookie,(await req('status',cookie)).headers.get('X-Pista-Session')]
+ }
+ const a=await account('A'),b=await account('B')
+ const fav=async(user,op)=> (await req('favorites',...user,{op,series})).json()
+ assert.deepEqual(await fav(a,'add'),[series])
+ assert.deepEqual(await fav(b,'list'),[])
+ assert.deepEqual(await fav(b,'remove'),[])
+ assert.deepEqual(await fav(await account('A'),'list'),[series])
+ assert.equal((await req('send',b[0],a[1],body)).status,409)
+ assert.deepEqual(await fav(a,'remove'),[])
+ db.close()
 })

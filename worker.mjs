@@ -91,17 +91,46 @@ export default {async fetch(req,env){
   if(!res.ok)return redirect('/?auth=error')
   const info=await res.json()
   if(!info.access_token||!String(info.scope).split(/[, ]+/).includes('CALENDAR:WRITE'))return redirect('/?auth=error')
-  cookie('pista',await seal(env,{token:info.access_token},604800),604800)
+  if(!info.athlete?.id)return redirect('/?auth=error')
+  const owner=b64(await hash('pista:intervals:'+info.athlete.id))
+  cookie('pista',await seal(env,{token:info.access_token,owner,sid:random()},2592000),2592000)
   return redirect('/?auth=ok')
  }
  const session=await read('pista')
- if(path==='/api/status')return reply(session.token?'ok':'off')
+ if(path==='/api/status'){
+  if(session.token&&session.sid)headers.set('X-Pista-Session',session.sid)
+  return reply(session.token&&session.sid?'ok':'off')
+ }
  if(req.method!=='POST'||req.headers.get('Origin')!==url.origin||req.headers.get('Content-Type')!=='application/json')return reply('Solicitud inválida',403)
  if(path==='/api/logout'){cookie('pista','',0);return reply('ok')}
+ if(!session.token||!session.sid||!session.owner)return reply('Vuelve a conectar Intervals.icu.',401)
+ if(req.headers.get('X-Pista-Session')!==session.sid)return reply('Cambió la cuenta. Recarga antes de continuar.',409)
+ if(path==='/api/favorites'){
+  if(!env.DB)return reply('Falta activar D1.',503)
+  let data
+  try{data=await req.json();requireValue(['list','add','remove'].includes(data.op))}catch{return reply('Solicitud inválida',400)}
+  const db=env.DB
+  await db.prepare('CREATE TABLE IF NOT EXISTS favorites (owner TEXT NOT NULL, ref TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(owner,ref))').run()
+  if(data.op!=='list'){
+   const payload=JSON.stringify(data.series)
+   try{
+    requireValue(payload.length<=16384)
+    event({date:new Date().toISOString().slice(0,10),tz:'UTC',series:data.series})
+   }catch{return reply('Sesión inválida',400)}
+   const ref=b64(await hash(payload))
+   if(data.op==='remove')await db.prepare('DELETE FROM favorites WHERE owner=? AND ref=?').bind(session.owner,ref).run()
+   else {
+    const added=await db.prepare('INSERT OR IGNORE INTO favorites(owner,ref,payload) SELECT ?,?,? WHERE (SELECT COUNT(*) FROM favorites WHERE owner=?)<100').bind(session.owner,ref,payload,session.owner).run()
+    if(!added.meta.changes&&!(await db.prepare('SELECT ref FROM favorites WHERE owner=? AND ref=?').bind(session.owner,ref).first()))return reply('Límite de 100 favoritos.',409)
+   }
+  }
+  const rows=await db.prepare('SELECT payload FROM favorites WHERE owner=? ORDER BY rowid DESC LIMIT 100').bind(session.owner).all()
+  headers.set('Content-Type','application/json')
+  return reply(JSON.stringify(rows.results.map(row=>JSON.parse(row.payload))))
+ }
  if(path!=='/api/send')return reply('Ruta desconocida',404)
- if(!session.token)return reply('Vuelve a conectar Intervals.icu.',401)
  let workout
- try{const text=await req.text();requireValue(text.length<4096);workout=event(JSON.parse(text))}catch{return reply('Revisa la fecha y los valores del entrenamiento.',400)}
+ try{const text=await req.text();requireValue(text.length<16384);workout=event(JSON.parse(text))}catch{return reply('Revisa la fecha y los valores del entrenamiento.',400)}
  workout.external_id='pista-'+b64(await hash(JSON.stringify(workout))).slice(0,24)
  const result=await fetch('https://intervals.icu/api/v1/athlete/0/events/bulk?upsert=true',{method:'POST',headers:{Authorization:'Bearer '+session.token,'Content-Type':'application/json'},body:JSON.stringify([workout])})
  if([401,403].includes(result.status)){cookie('pista','',0);return reply('Reconecta Intervals.icu y permite modificar el calendario.',401)}

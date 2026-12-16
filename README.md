@@ -13,7 +13,7 @@ Editor de series de carrera para Cloudflare Workers con archivos estáticos. Usa
 
 ## Comportamiento y límites
 
-Los favoritos quedan en ese navegador. El borrador se conserva en la pestaña al vincular la cuenta. Una cookie cifrada HttpOnly contiene la autorización durante siete días. Desconectar borra la cookie. Para revocar el acceso elimina la autorización en Intervals.icu. Sin D1, Firebase ni servidor propio. No habilites registro de cookies, códigos OAuth ni cuerpos de peticiones.
+En modo de prueba los favoritos se guardan en el navegador. Con OAuth se guardan en D1 por cuenta, hasta 100 por corredor. El borrador se conserva en la pestaña al vincular la cuenta. Una cookie cifrada HttpOnly contiene la autorización durante un máximo de 30 días. Desconectar borra la cookie. Para revocar el acceso elimina la autorización en Intervals.icu. La base D1 contiene solo un identificador derivado del atleta, la referencia y el entrenamiento guardado. No habilites registro de cookies, códigos OAuth ni cuerpos de peticiones.
 
 La fecha usa la zona del navegador. La operación upsert reutiliza una referencia por contenido y día. Cambiar una sesión ya enviada crea otra. Gestiona las anteriores desde el calendario de Intervals.icu. La duración estimada usa el centro del rango de ritmo. Los pasos LAP llevan una estimación de un minuto para el calendario y avance manual. El envío exitoso confirma la respuesta de Intervals.icu. El reloj depende de la integración Garmin y la sincronización. No se ha probado con credenciales reales.
 
@@ -39,3 +39,9 @@ https://github.com/garmin/fit-java-sdk/blob/main/src/main/java/com/garmin/fit/ex
 Selecciona una fila para cambiar solo ese bloque. El botón Después controla la transición y permite 0:00. Las pausas internas se calculan entre repeticiones. Aflojar agrega un único tramo al final. El gráfico y los gestos de los segmentos corresponden al bloque seleccionado. Se admiten hasta 12 bloques en el editor. La conversión a pasos y los límites del dispositivo pueden afectar a sesiones extensas.
 
 Las plantillas son ejemplos adaptables. Las referencias de formatos incluyen https://www.halhigdon.com/training-programs/10k-training/advanced-10k/ y https://workouts.tredict.com/en/running/pyramid/ . La descendente inicial termina con dos repeticiones de 1.200 m.
+
+## Puesta en marcha multiusuario
+
+El archivo wrangler.jsonc declara DB para pista-favoritos. Usa Wrangler 4.45 o posterior con permiso de aprovisionar D1. Si tu integración de compilación exige un ID, crea pista-favoritos en D1 y añade database_id a la entrada DB en wrangler.jsonc. Mantén la misma base en cada despliegue de producción. La tabla se crea al consultar favoritos. Configura los tres secretos en el Worker, no como variables de compilación. El servidor toma el atleta de OAuth y rechaza peticiones de una sesión previa. Los favoritos de prueba no se suben automáticamente. Cada atleta puede quitar sus favoritos con la estrella antes de desconectar. Al renovar SESSION_SECRET se cierran todas las sesiones.
+
+Para probar en móvil arrastra la empuñadura para cambiar el orden, el título del bloque para ajustar repeticiones y la transición para ajustar el descanso. La fecha también admite arrastre horizontal. La confirmación del calendario de Intervals.icu no acredita recepción en el reloj.
