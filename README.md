@@ -2,6 +2,14 @@
 
 Editor de series de carrera para Cloudflare Workers con archivos estáticos. Hay dos rutas OAuth independientes. Una usa Garmin Connect Training API directamente. La otra usa Intervals.icu con sincronización a Garmin. Una sesión tiene un solo destino activo. No se solicitan contraseñas de Garmin. El editor funciona también sin configurar OAuth.
 
+## Acceso opcional con Google
+
+1. En [Google Auth Platform](https://console.cloud.google.com/auth/clients) habilita un cliente web de Google Identity Services para el dominio estable de producción. Configura el origen JavaScript exacto, sin ruta, y el retorno HTTPS del mismo dominio con la ruta `/api/google/callback`. Si el proyecto está en pruebas, incluye a tus usuarios de prueba.
+2. Configura `GOOGLE_CLIENT_ID` como texto en el Worker y vincula D1 como `DB`. No se requieren contraseñas ni un secreto de Google ni SESSION_SECRET para el acceso y los favoritos. El botón oficial aparece en Conexiones cuando el Worker detecta ambos requisitos. La vista previa estática no inicia sesión.
+3. El Worker valida el token con las claves públicas de Google y usa un identificador derivado de sub. D1 conserva el hash del identificador de sesión, el usuario derivado, la referencia de pestaña y la caducidad. No guarda tokens de Google ni contraseñas.
+4. Recordarme está activo por defecto durante 90 días. Al comprobar la sesión cuando quedan menos de 60 días, vuelve a extenderse a 90. Si se desmarca se emite una cookie de sesión con un máximo de 24 horas en el servidor. Cerrar sesión invalida la sesión actual en D1. En equipos compartidos cierra también la sesión de Google.
+5. Google no concede acceso a Garmin. Conecta primero Google y después el destino. Si ya entraste mediante un proveedor deportivo y quieres acceder con Google, cierra sesión antes. Los favoritos anteriores de otra identidad no se migran. Vincular y desvincular el destino mantiene los favoritos asociados a Google. Para los destinos se siguen necesitando las credenciales de la aplicación y una clave aleatoria SESSION_SECRET. Nunca uses una contraseña personal para ello.
+
 ## Desplegar desde GitHub
 
 1. Coloca los archivos en la raíz de la rama main, incluido wrangler.jsonc. No subas el ZIP como archivo único.
@@ -17,7 +25,7 @@ Editor de series de carrera para Cloudflare Workers con archivos estáticos. Hay
 2. Configura en producción GARMIN_CLIENT_ID, GARMIN_CLIENT_SECRET y SESSION_SECRET como secretos del Worker. Conserva el mismo SESSION_SECRET para ambas rutas. Vincula DB a D1. Intervals.icu no es necesario para Garmin directo.
 3. En la aplicación desplegada abre Conexiones. Elige Vincular Garmin. Revisa la fecha del borrador tras la autorización y pulsa Enviar a Garmin. Puedes consultar el estado de las dos rutas en Conexiones. La aplicación estática solo muestra instrucciones.
 4. El Worker comprueba el permiso, crea el entrenamiento y programa la fecha. Verifica el calendario por ID y día antes de confirmar. D1 conserva una referencia por usuario, contenido y fecha, estado e ID del entrenamiento. Si no se recibe confirmación, se bloquea la repetición automática. Revisa Garmin y reconcilia la fila pendiente antes de reintentar. Una sesión modificada se trata como un envío diferente.
-5. La sesión caduca como máximo a los 30 días o antes si caduca el token. No hay renovación automática. La desvinculación intenta revocar el acceso en el proveedor y borra la cookie al confirmarse. Las cuentas tienen favoritos independientes.
+5. La conexión deportiva caduca como máximo a los 30 días o antes si caduca el token. No hay renovación automática. La desvinculación intenta revocar el acceso en el proveedor y borra la cookie al confirmarse. Las cuentas tienen favoritos independientes.
 
 Validación pendiente con permisos reales. Probar un bloque corto, una sesión mixta, el orden, el ritmo, LAP y las zonas en una cuenta de prueba antes de abrirlo a usuarios. Consultar el contrato habilitado en el portal de Garmin. Referencias consultadas para la integración:
 

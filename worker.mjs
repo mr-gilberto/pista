@@ -1,3 +1,4 @@
+import {googleAccount,googleReady} from './google.mjs'
 import {garminWorkout,deliver} from './garmin.mjs'
 const enc=new TextEncoder()
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
@@ -73,7 +74,7 @@ export default {async fetch(req,env){
  const headers=new Headers({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Type':'text/plain; charset=utf-8'})
  const reply=(text,status=200)=>new Response(text,{status,headers})
  const redirect=to=>{headers.set('Location',to);return reply('',303)}
- const cookie=(name,value,ttl)=>headers.append('Set-Cookie','__Host-'+name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+ttl)
+ const cookie=(name,value,ttl)=>headers.append('Set-Cookie','__Host-'+name+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Lax'+(ttl===null?'':'; Max-Age='+ttl))
  const read=name=>unseal(env,(req.headers.get('Cookie')||'').split(/; */).find(x=>x.startsWith('__Host-'+name+'='))?.split('=')[1])
  const secure=env.SESSION_SECRET?.length>=32
  const routes={
@@ -84,7 +85,11 @@ export default {async fetch(req,env){
  const direct=path.startsWith('/api/garmin/')
  const provider=direct?'garmin':'intervals',cfg=routes[provider]
  try{
- const session=secure?await read('pista'):{}
+ const google=await googleAccount(req,env,{path,headers,cookie,reply,redirect,random,digest:async x=>b64(await hash(x))})
+ if(google.response)return google.response
+ const sports=secure?await read('pista'):{}
+ const linked=sports.token&&sports.googleSid===google.sid&&available.includes(sports.provider||'intervals')
+ const session=linked?sports:google.sid?{owner:google.owner,sid:google.sid,provider:'google'}:{}
  const current=session.provider||'intervals'
  if(path==='/api/status'){
   if(url.searchParams.get('check')==='1'&&env.DB){
@@ -94,13 +99,14 @@ export default {async fetch(req,env){
    }catch{headers.set('X-Pista-DB','error')}
   }
   headers.set('X-Pista-Providers',available.join(','))
-  headers.set('X-Pista-Config',[secure?'session':'',env.DB?'db':'',...Object.keys(routes).filter(k=>routes[k].id&&routes[k].secret)].filter(Boolean).join(','))
-  if(session.token&&session.sid&&available.includes(current)){
+  headers.set('X-Pista-Config',[secure?'session':'',env.DB?'db':'',googleReady(env)?'google':'',...Object.keys(routes).filter(k=>routes[k].id&&routes[k].secret)].filter(Boolean).join(','))
+  if(google.sid)headers.set('X-Pista-Identity','google')
+  if(session.sid&&(linked||google.sid)){
    headers.set('X-Pista-Session',session.sid)
    headers.set('X-Pista-Provider',current)
    return reply('ok')
   }
-  return reply(available.length?'off':'demo')
+  return reply(available.length||googleReady(env)?'off':'demo')
  }
  if(path==='/api/login'||path==='/api/garmin/login'||path===cfg.callback){
   if(!available.includes(provider)||req.method!=='GET')return reply('Conexión sin configurar en el Worker.',503)
@@ -108,14 +114,14 @@ export default {async fetch(req,env){
   const redirect_uri=url.origin+cfg.callback
   if(path.endsWith('/login')){
    const state=random(),verifier=random()
-   cookie('flow',await seal(env,{state,verifier,provider},600),600)
+   cookie('flow',await seal(env,{state,verifier,provider,googleSid:google.sid},600),600)
    const params=new URLSearchParams({client_id:cfg.id,redirect_uri,state,code_challenge:b64(await hash(verifier)),code_challenge_method:'S256',
     ...(direct?{response_type:'code'}:{scope:'CALENDAR:WRITE'})})
    return redirect(cfg.authorize+'?'+params)
   }
   const flow=await read('flow'),code=url.searchParams.get('code')
   cookie('flow','',0)
-  if(!code||flow.provider!==provider||!flow.state||flow.state!==url.searchParams.get('state'))return redirect('/?auth=error')
+  if(flow.googleSid!==google.sid||!code||flow.provider!==provider||!flow.state||flow.state!==url.searchParams.get('state'))return redirect('/?auth=error')
   const res=await fetch(cfg.token,{method:'POST',redirect:'error',body:new URLSearchParams({client_id:cfg.id,client_secret:cfg.secret,code,code_verifier:flow.verifier,...(direct?{grant_type:'authorization_code',redirect_uri}:{})})})
   if(!res.ok)return redirect('/?auth=error')
   const info=await res.json()
@@ -135,29 +141,32 @@ export default {async fetch(req,env){
   }else if(!String(info.scope).split(/[, ]+/).includes('CALENDAR:WRITE'))return redirect('/?auth=permission')
   if(!uid)return redirect('/?auth=error')
   const owner=b64(await hash('pista:'+provider+':'+uid))
-  const sealed=await seal(env,{provider,token:info.access_token,owner,sid:random()},ttl)
+  const sealed=await seal(env,{provider,token:info.access_token,owner,sid:random(),googleSid:google.sid},ttl)
   if(sealed.length>3900)return redirect('/?auth=error')
   cookie('pista',sealed,ttl)
   return redirect('/?auth=ok')
  }
  if(req.method!=='POST'||req.headers.get('Origin')!==url.origin||req.headers.get('Content-Type')!=='application/json')return reply('Solicitud inválida',403)
 
- if(!session.token||!session.sid||!session.owner)return reply('Vuelve a vincular tu cuenta en Conexiones.',401)
+ if(!session.sid||!session.owner)return reply('Vuelve a vincular tu cuenta en Conexiones.',401)
  if(req.headers.get('X-Pista-Session')!==session.sid){
   headers.set('X-Pista-Stale','1')
   return reply('Cambió la cuenta. Recarga antes de continuar.',409)
  }
  if(path==='/api/signout'){
+  if(google.end)await google.end()
   cookie('pista','',0);cookie('flow','',0)
   return reply('ok')
  }
  if(path==='/api/logout'){
+  if(!linked)return reply('No hay destino vinculado.',409)
   const res=await fetch(routes[current].revoke,{method:'DELETE',redirect:'error',headers:{Authorization:'Bearer '+session.token}})
   if(!res.ok&&![401,404].includes(res.status))return reply('No se pudo revocar la conexión.',502)
   cookie('pista','',0);cookie('flow','',0);return reply('ok')
  }
- if(!available.includes(current))return reply('Conexión desactivada.',503)
+ if(!linked&&path!=='/api/favorites')return reply('Vincula Garmin o Intervals.icu para programar.',409)
  if(path==='/api/favorites'){
+  const favoritesOwner=google.owner||session.owner
   if(!env.DB)return reply('Falta activar D1.',503)
   let data
   try{data=await req.json();requireValue(['list','add','remove'].includes(data.op))}catch{return reply('Solicitud inválida',400)}
@@ -170,13 +179,13 @@ export default {async fetch(req,env){
     event({date:new Date().toISOString().slice(0,10),tz:'UTC',series:data.series})
    }catch{return reply('Sesión inválida',400)}
    const ref=b64(await hash(payload))
-   if(data.op==='remove')await db.prepare('DELETE FROM favorites WHERE owner=? AND ref=?').bind(session.owner,ref).run()
+   if(data.op==='remove')await db.prepare('DELETE FROM favorites WHERE owner=? AND ref=?').bind(favoritesOwner,ref).run()
    else {
-    const added=await db.prepare('INSERT OR IGNORE INTO favorites(owner,ref,payload) SELECT ?,?,? WHERE (SELECT COUNT(*) FROM favorites WHERE owner=?)<100').bind(session.owner,ref,payload,session.owner).run()
-    if(!added.meta.changes&&!(await db.prepare('SELECT ref FROM favorites WHERE owner=? AND ref=?').bind(session.owner,ref).first()))return reply('Límite de 100 favoritos.',409)
+    const added=await db.prepare('INSERT OR IGNORE INTO favorites(owner,ref,payload) SELECT ?,?,? WHERE (SELECT COUNT(*) FROM favorites WHERE owner=?)<100').bind(favoritesOwner,ref,payload,favoritesOwner).run()
+    if(!added.meta.changes&&!(await db.prepare('SELECT ref FROM favorites WHERE owner=? AND ref=?').bind(favoritesOwner,ref).first()))return reply('Límite de 100 favoritos.',409)
    }
   }
-  const rows=await db.prepare('SELECT payload FROM favorites WHERE owner=? ORDER BY rowid DESC LIMIT 100').bind(session.owner).all()
+  const rows=await db.prepare('SELECT payload FROM favorites WHERE owner=? ORDER BY rowid DESC LIMIT 100').bind(favoritesOwner).all()
   headers.set('Content-Type','application/json')
   return reply(JSON.stringify(rows.results.map(row=>JSON.parse(row.payload))))
  }

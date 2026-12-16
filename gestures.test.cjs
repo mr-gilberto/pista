@@ -262,3 +262,23 @@ test('production opens account settings only on demand, redirects in place and r
  assert.equal(back.get('undo').disabled,true)
  assert.equal(paths.length,1)
 })
+test('remembered Google identity can save favorites and cannot send without a destination',async()=>{
+ const paths=[]
+ const location={protocol:'https:',hostname:'pista.example',origin:'https://pista.example',pathname:'/',hash:'',search:''}
+ const fetch=async path=>{
+  paths.push(path)
+  if(path==='/api/favorites')return Response.json([])
+  return new Response('ok',{headers:{'X-Pista-Session':'google-session','X-Pista-Identity':'google','X-Pista-Provider':'google','X-Pista-Config':'google,db','X-Pista-Providers':'garmin'}})
+ }
+ const {get,read}=editor({location,fetch})
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(read('googleUser'),true)
+ assert.equal(read('connected'),false)
+ assert.equal(get('send').textContent,'Elegir destino')
+ await get('star').onclick()
+ await get('editor').onsubmit({preventDefault(){}})
+ assert.equal(get('linkGarmin').hidden,false)
+ assert.equal(get('manageAccount').hidden,false)
+ assert.equal(get('revokeOptions').hidden,true)
+ assert.deepEqual(paths,['/api/status','/api/favorites','/api/favorites'])
+})

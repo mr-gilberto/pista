@@ -194,6 +194,9 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #12
 #setup #gCallback,#setup #iCallback{display:block;padding:12px;user-select:all}
 #setup code{display:inline;padding:2px 4px}
 body:has(#auth:not([hidden])){padding-bottom:0}
+#googleButton{margin-top:14px;min-width:0}#googleNotice:empty{display:none}
+#googleCard .toggle{min-height:44px}#googleCard input{margin:0;flex:none}
+#setup #googleOrigin,#setup #googleCallback{display:block;padding:10px;margin:6px 0;user-select:all}
 </style>
 <main id=planner><header><strong><i>///</i> PISTA</strong><button id=status>Conexiones</button></header>
 <div class="row dateLine"><h1>Programar para</h1><b id=date></b></div><div class=days id=days role=group aria-label="Fecha de la sesión"></div>
@@ -234,6 +237,14 @@ body:has(#auth:not([hidden])){padding-bottom:0}
   <h1 id=connectionsTitle tabindex=-1>Conexiones</h1>
   <p id=info></p><button id=retryAccount hidden>Reintentar conexión</button>
   <div id=accountHint hidden></div>
+  <div class=provider id=googleCard>
+   <div class=row><h2>Entrar con Google</h2><small id=googleState></small></div>
+   <p id=googleHelp>Guarda tus favoritos en Pista y recupéralos en tus dispositivos.</p>
+   <label class=toggle id=rememberLabel><input type=checkbox id=remember checked> Recordarme en este dispositivo</label>
+   <div id=googleButton></div>
+   <p id=googleNotice role=status></p><button id=googleRetry hidden>Volver a cargar Google</button>
+  </div>
+  <h2>Destino de los entrenos</h2>
   <div class=provider id=garminCard>
    <div class=row><h2>Garmin Connect</h2><small id=garminState></small></div>
    <p>Envía al calendario de Garmin directamente. Autoriza el permiso para recibir entrenamientos.</p>
@@ -252,7 +263,7 @@ body:has(#auth:not([hidden])){padding-bottom:0}
    <button class=on id=returnEditor>Volver al entreno</button>
    <p>Si compartes dispositivo, cierra la sesión de Pista y la del proveedor antes de entregarlo. Cada cuenta tiene sus propios favoritos.</p>
    <button id=signout>Cerrar sesión en Pista</button>
-   <details><summary>Desvincular proveedor</summary>
+   <details id=revokeOptions><summary>Desvincular proveedor</summary>
    <p>Revoca el permiso de Pista en el proveedor. Podría afectar a otros dispositivos. Tus favoritos se conservan.</p>
    <button id=logout>Desvincular cuenta</button></details>
   </div>
@@ -268,10 +279,15 @@ body:has(#auth:not([hidden])){padding-bottom:0}
    <button id=recheck>Comprobar de nuevo</button>
   </div>
   <div class=provider><h2>1 · Cloudflare</h2>
-   <p>En <a href="https://dash.cloudflare.com/" rel=noreferrer>Cloudflare</a>, abre Workers & Pages → pista → Settings → Variables and Secrets. Añade los secretos al Worker de producción. Nunca los pegues en el chat ni en GitHub.</p>
-   <p>Define <code>SESSION_SECRET</code> con 32 bytes aleatorios en hexadecimal. En Bindings vincula la base D1 <b>pista-favoritos</b> como <code>DB</code> para los favoritos y el envío directo.</p>
+   <p>En <a href="https://dash.cloudflare.com/" rel=noreferrer>Cloudflare</a>, abre Workers & Pages → pista → Settings → Variables and Secrets. Google solo requiere un ID de cliente público y D1. Nunca introduzcas tu contraseña personal.</p>
+   <p>En Bindings vincula la base D1 <b>pista-favoritos</b> como <code>DB</code> para el acceso con Google, los favoritos y el envío directo.</p>
   </div>
-  <div class=provider><h2>2 · Habilita uno o ambos destinos</h2>
+  <div class=provider><h2>2 · Iniciar sesión con Google</h2>
+   <p>En <a href="https://console.cloud.google.com/auth/clients" rel=noreferrer>Google Auth Platform</a> crea un cliente de aplicación web. Registra el origen JavaScript y la URL de redirección.</p>
+   <code id=googleOrigin></code><code id=googleCallback></code>
+   <p>En el Worker guarda <code>GOOGLE_CLIENT_ID</code> como variable de texto. No se usa el secreto de cliente de Google.</p></div>
+  <div class=provider><h2>3 · Envío de entrenos</h2>
+   <p>Solo para los destinos deportivos, configura <code>SESSION_SECRET</code> con 32 bytes aleatorios en hexadecimal para cifrar la autorización. Es una clave de la aplicación, jamás tu contraseña.</p>
    <a href="https://developer.garmin.com/gc-developer-program/overview/" rel=noreferrer>Solicitar Training API a Garmin</a>
    <p>Activa Workout Import. Guarda GARMIN_CLIENT_ID y GARMIN_CLIENT_SECRET. Registra este retorno OAuth.</p><code id=gCallback></code>
    <p><a href="https://intervals.icu/oauth/apply" rel=noreferrer>Registrar Pista en Intervals.icu</a></p>
